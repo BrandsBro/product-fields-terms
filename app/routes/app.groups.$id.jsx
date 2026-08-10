@@ -336,7 +336,17 @@ export default function GroupDetail() {
 
               </InlineStack>
               <Divider />
-              {targetItems.length > 0 ? (
+              {group.productId === "none" ? (
+                <BlockStack gap="300">
+                  <InlineStack align="space-between" blockAlign="center">
+                    <InlineStack gap="200" blockAlign="center">
+                      <Badge tone="critical">Hidden from all products</Badge>
+                      <Text variant="bodySm" tone="subdued">Fields won't show on any product page</Text>
+                    </InlineStack>
+                    <Button size="slim" onClick={removeProduct}>Show on all products</Button>
+                  </InlineStack>
+                </BlockStack>
+              ) : targetItems.length > 0 ? (
                 <BlockStack gap="300">
                   <InlineStack align="space-between" blockAlign="start">
                     <BlockStack gap="200">
@@ -386,6 +396,12 @@ export default function GroupDetail() {
                   <InlineStack gap="200">
                     <Button size="slim" onClick={pickProduct}>Limit to specific products</Button>
                     <Button size="slim" onClick={pickCollection}>Limit to collections</Button>
+                    <Button size="slim" tone="critical" onClick={() => {
+                      const form = new FormData();
+                      form.append("intent", "setProduct");
+                      form.append("productId", "none");
+                      fetcher.submit(form, { method: "POST" });
+                    }}>Hide from all products</Button>
                   </InlineStack>
                 </BlockStack>
               )}

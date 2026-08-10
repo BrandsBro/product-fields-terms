@@ -36,6 +36,7 @@ export const loader = async ({ request }) => {
 
   const groups = allGroups.filter((group) => {
     if (!group.productId) return true; // applies to all products
+    if (group.productId === "none") return false; // hidden from all products
 
     const targets = group.productId.split(",").map((id) => id.trim()).filter(Boolean);
     if (targets.length === 0) return true;
