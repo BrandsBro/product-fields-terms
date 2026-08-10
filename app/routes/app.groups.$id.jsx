@@ -387,7 +387,13 @@ export default function GroupDetail() {
                       ) : (
                         <Button size="slim" onClick={pickProduct}>Change products</Button>
                       )}
-                      <Button size="slim" tone="critical" onClick={removeProduct}>Remove — show on all</Button>
+                      <Button size="slim" onClick={removeProduct}>Show on all</Button>
+                      <Button size="slim" tone="critical" onClick={() => {
+                        const form = new FormData();
+                        form.append("intent", "setProduct");
+                        form.append("productId", "none");
+                        fetcher.submit(form, { method: "POST" });
+                      }}>Hide from all</Button>
                     </InlineStack>
                   </InlineStack>
                 </BlockStack>
