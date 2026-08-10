@@ -346,7 +346,23 @@ export default function GroupDetail() {
                       <InlineStack gap="150" wrap>
                         {targetItems.map((item) => (
                           <Box key={item.id} background="bg-surface-secondary" borderRadius="200" paddingInline="300" paddingBlock="100">
-                            <Text variant="bodySm" fontWeight="medium">{item.title}</Text>
+                            <InlineStack gap="100" blockAlign="center">
+                              <Text variant="bodySm" fontWeight="medium">{item.title}</Text>
+                              <div
+                                style={{cursor:"pointer", color:"#666", fontWeight:"bold", lineHeight:1}}
+                                onClick={() => {
+                                  const remaining = group.productId
+                                    .split(",")
+                                    .map(id => id.trim())
+                                    .filter(id => id !== item.id)
+                                    .join(",");
+                                  const form = new FormData();
+                                  form.append("intent", "setProduct");
+                                  form.append("productId", remaining);
+                                  fetcher.submit(form, { method: "POST" });
+                                }}
+                              >×</div>
+                            </InlineStack>
                           </Box>
                         ))}
                       </InlineStack>
