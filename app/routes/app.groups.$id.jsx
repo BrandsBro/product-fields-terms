@@ -64,8 +64,12 @@ export const loader = async ({ request, params }) => {
         }`,
         { variables: { ids } }
       );
-      const data = await response.json();
-      targetItems = (data?.data?.nodes || []).filter(Boolean);
+      try {
+        const data = await response.json();
+        targetItems = (data?.data?.nodes || []).filter(Boolean);
+      } catch(e) {
+        targetItems = [];
+      }
     }
   }
 
