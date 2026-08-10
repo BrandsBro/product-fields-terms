@@ -54,17 +54,17 @@ export const loader = async ({ request, params }) => {
     const ids = group.productId.split(",").map((id) => id.trim()).filter(Boolean);
     if (ids.length > 0) {
       targetType = ids[0].includes("Collection") ? "collection" : "product";
-      const response = await admin.graphql(
-        `#graphql
-        query getNodes($ids: [ID!]!) {
-          nodes(ids: $ids) {
-            ... on Product { id title }
-            ... on Collection { id title }
-          }
-        }`,
-        { variables: { ids } }
-      );
       try {
+        const response = await admin.graphql(
+          `#graphql
+          query getNodes($ids: [ID!]!) {
+            nodes(ids: $ids) {
+              ... on Product { id title }
+              ... on Collection { id title }
+            }
+          }`,
+          { variables: { ids } }
+        );
         const data = await response.json();
         targetItems = (data?.data?.nodes || []).filter(Boolean);
       } catch(e) {
