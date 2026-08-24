@@ -23,3 +23,5 @@ redirect_urls = [ "https://product-fields-terms.onrender.com/api/auth" ]
 
 [build]
 automatically_update_urls_on_dev = true
+
+[events]
