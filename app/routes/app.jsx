@@ -17,7 +17,7 @@ export default function App() {
       <PolarisAppProvider i18n={{}}>
         <s-app-nav>
           <s-link href="/app">Field Groups</s-link>
-          <s-link href="/app/settings">Settings</s-link>
+          <s-link href="/app/settings">Button Settings</s-link>
           <s-link href="/app/help">Help</s-link>
         </s-app-nav>
         <Outlet />
