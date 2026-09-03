@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLoaderData, useFetcher, useNavigate, redirect } from "react-router";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
@@ -7,8 +7,6 @@ import {
   Page,
   Layout,
   Card,
-  ResourceList,
-  ResourceItem,
   Text,
   Button,
   EmptyState,
@@ -23,6 +21,7 @@ import {
   Divider,
   Icon,
   InlineGrid,
+  Tooltip,
 } from "@shopify/polaris";
 import {
   TextIcon,
@@ -31,9 +30,11 @@ import {
   LockIcon,
   PlusCircleIcon,
   DeleteIcon,
-  ChevronRightIcon,
   EditIcon,
   DragHandleIcon,
+  DuplicateIcon,
+  CheckIcon,
+  XIcon,
 } from "@shopify/polaris-icons";
 
 export const loader = async ({ request, params }) => {
@@ -67,7 +68,7 @@ export const loader = async ({ request, params }) => {
         );
         const data = await response.json();
         targetItems = (data?.data?.nodes || []).filter(Boolean);
-      } catch(e) {
+      } catch (e) {
         targetItems = [];
       }
     }
@@ -98,6 +99,52 @@ export const action = async ({ request, params }) => {
 
   if (intent === "deleteField") {
     await db.field.delete({ where: { id: formData.get("fieldId") } });
+  }
+
+  if (intent === "toggleRequired") {
+    const field = await db.field.findUnique({ where: { id: formData.get("fieldId") } });
+    if (field) {
+      await db.field.update({
+        where: { id: field.id },
+        data: { required: !field.required },
+      });
+    }
+  }
+
+  if (intent === "editLabel") {
+    await db.field.update({
+      where: { id: formData.get("fieldId") },
+      data: { label: formData.get("label") },
+    });
+  }
+
+  if (intent === "copyField") {
+    const field = await db.field.findUnique({
+      where: { id: formData.get("fieldId") },
+      include: { options: true },
+    });
+    if (field) {
+      const count = await db.field.count({ where: { groupId: params.id } });
+      const newField = await db.field.create({
+        data: {
+          groupId: params.id,
+          label: field.label + " (copy)",
+          type: field.type,
+          required: field.required,
+          placeholder: field.placeholder,
+          order: count,
+        },
+      });
+      if (field.options.length > 0) {
+        await db.fieldOption.createMany({
+          data: field.options.map((o, i) => ({
+            fieldId: newField.id,
+            label: o.label,
+            order: i,
+          })),
+        });
+      }
+    }
   }
 
   if (intent === "toggleActive") {
@@ -139,9 +186,6 @@ const FIELD_TYPES = [
   { label: "Checkbox", value: "CHECKBOX" },
 ];
 
-// Includes all known types (including Agreement) so existing fields
-// of any type still display their label correctly, even though
-// Agreement is currently hidden from the Add Field creation dropdown.
 const FIELD_TYPE_LABELS = {
   TEXT: "Text input",
   DROPDOWN: "Dropdown",
@@ -170,29 +214,82 @@ const FIELD_TONE = {
   AGREEMENT: "warning",
 };
 
+// Storefront preview of a single field
+function FieldPreview({ field }) {
+  const baseInput = {
+    width: "100%",
+    padding: "6px 10px",
+    borderRadius: "6px",
+    border: "1px solid #c9cccf",
+    fontSize: "13px",
+    background: "#fff",
+    boxSizing: "border-box",
+  };
+  return (
+    <div style={{ marginBottom: "12px" }}>
+      <div style={{ fontSize: "13px", fontWeight: 600, marginBottom: "4px", color: "#202223" }}>
+        {field.label}
+        {field.required && <span style={{ color: "#d72c0d", marginLeft: "3px" }}>*</span>}
+      </div>
+      {field.type === "TEXT" && (
+        <input
+          style={baseInput}
+          placeholder={field.placeholder || "Enter text..."}
+          disabled
+        />
+      )}
+      {field.type === "DROPDOWN" && (
+        <select style={{ ...baseInput, appearance: "auto" }} disabled>
+          <option>Select an option</option>
+          {field.options?.map((o) => (
+            <option key={o.id}>{o.label}</option>
+          ))}
+        </select>
+      )}
+      {(field.type === "CHECKBOX" || field.type === "AGREEMENT") && (
+        <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", cursor: "pointer" }}>
+          <input type="checkbox" disabled style={{ width: "16px", height: "16px" }} />
+          <span style={{ color: "#202223" }}>{field.label}</span>
+        </label>
+      )}
+    </div>
+  );
+}
+
 export default function GroupDetail() {
   const { group, targetItems, targetType } = useLoaderData();
   const fetcher = useFetcher();
   const navigate = useNavigate();
+  const shopify = useAppBridge();
+
   const [showModal, setShowModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [dragFieldIndex, setDragFieldIndex] = useState(null);
   const [fieldList, setFieldList] = useState(group.fields);
-  const shopify = useAppBridge();
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [label, setLabel] = useState("");
   const [type, setType] = useState("TEXT");
   const [placeholder, setPlaceholder] = useState("");
+  const [editingFieldId, setEditingFieldId] = useState(null);
+  const [editingLabel, setEditingLabel] = useState("");
+
   const isSubmitting = fetcher.state === "submitting";
 
+  // Sync fieldList from loader whenever not dragging
+  useEffect(() => {
+    if (dragFieldIndex === null) {
+      setFieldList(group.fields);
+    }
+  }, [group.fields]);
+
+  // Close modal on success
   useEffect(() => {
     if (fetcher.data?.ok && fetcher.state === "idle") {
       setShowModal(false);
       setLabel("");
       setType("TEXT");
       setPlaceholder("");
-      setFieldList(group.fields);
     }
-  }, [fetcher.data, fetcher.state, group.fields]);
+  }, [fetcher.data, fetcher.state]);
 
   const handleFieldDragStart = (index) => setDragFieldIndex(index);
 
@@ -215,6 +312,7 @@ export default function GroupDetail() {
   };
 
   const submitField = () => {
+    if (!label.trim()) return;
     const form = new FormData();
     form.append("intent", "addField");
     form.append("label", label);
@@ -224,8 +322,38 @@ export default function GroupDetail() {
   };
 
   const deleteField = (fieldId) => {
+    if (!confirm("Delete this field? This cannot be undone.")) return;
     const form = new FormData();
     form.append("intent", "deleteField");
+    form.append("fieldId", fieldId);
+    fetcher.submit(form, { method: "POST" });
+  };
+
+  const toggleRequired = (fieldId) => {
+    const form = new FormData();
+    form.append("intent", "toggleRequired");
+    form.append("fieldId", fieldId);
+    fetcher.submit(form, { method: "POST" });
+  };
+
+  const startEdit = (field) => {
+    setEditingFieldId(field.id);
+    setEditingLabel(field.label);
+  };
+
+  const saveEdit = (fieldId) => {
+    if (!editingLabel.trim()) { setEditingFieldId(null); return; }
+    const form = new FormData();
+    form.append("intent", "editLabel");
+    form.append("fieldId", fieldId);
+    form.append("label", editingLabel);
+    fetcher.submit(form, { method: "POST" });
+    setEditingFieldId(null);
+  };
+
+  const copyField = (fieldId) => {
+    const form = new FormData();
+    form.append("intent", "copyField");
     form.append("fieldId", fieldId);
     fetcher.submit(form, { method: "POST" });
   };
@@ -244,7 +372,7 @@ export default function GroupDetail() {
 
   const pickProduct = async () => {
     const selected = await shopify.resourcePicker({ type: "product", multiple: true });
-    if (selected && selected.length > 0) {
+    if (selected?.length > 0) {
       const form = new FormData();
       form.append("intent", "setProduct");
       form.append("productId", selected.map((p) => p.id).join(","));
@@ -254,7 +382,7 @@ export default function GroupDetail() {
 
   const pickCollection = async () => {
     const selected = await shopify.resourcePicker({ type: "collection", multiple: true });
-    if (selected && selected.length > 0) {
+    if (selected?.length > 0) {
       const form = new FormData();
       form.append("intent", "setProduct");
       form.append("productId", selected.map((c) => c.id).join(","));
@@ -266,6 +394,13 @@ export default function GroupDetail() {
     const form = new FormData();
     form.append("intent", "setProduct");
     form.append("productId", "");
+    fetcher.submit(form, { method: "POST" });
+  };
+
+  const hideFromAll = () => {
+    const form = new FormData();
+    form.append("intent", "setProduct");
+    form.append("productId", "none");
     fetcher.submit(form, { method: "POST" });
   };
 
@@ -313,9 +448,29 @@ export default function GroupDetail() {
         <Layout.Section>
           <InlineGrid columns={3} gap="400">
             {[
-              { label: "Total Fields", value: group.fields.length, subtitle: "In this group" },
-              { label: "Applies to", value: targetItems.length > 0 ? `${targetItems.length} ${targetType === "collection" ? "Collection" : "Product"}${targetItems.length !== 1 ? "s" : ""}` : "All", subtitle: targetItems.length > 0 ? `Specific ${targetType}${targetItems.length !== 1 ? "s" : ""}` : "All products" },
-              { label: "Status", value: group.isActive ? "Active" : "Inactive", subtitle: group.isActive ? "Showing on storefront" : "Hidden from storefront" },
+              {
+                label: "Total Fields",
+                value: group.fields.length,
+                subtitle: "In this group",
+              },
+              {
+                label: "Applies to",
+                value:
+                  targetItems.length > 0
+                    ? `${targetItems.length} ${targetType === "collection" ? "Collection" : "Product"}${targetItems.length !== 1 ? "s" : ""}`
+                    : group.productId === "none" ? "None" : "All",
+                subtitle:
+                  targetItems.length > 0
+                    ? `Specific ${targetType}${targetItems.length !== 1 ? "s" : ""}`
+                    : group.productId === "none" ? "Hidden from all products" : "All products",
+              },
+              {
+                label: "Status",
+                value: group.isActive ? "Active" : "Inactive",
+                subtitle: group.isActive
+                  ? "Showing on storefront"
+                  : "Hidden from storefront",
+              },
             ].map((stat) => (
               <Card key={stat.label}>
                 <BlockStack gap="100">
@@ -332,24 +487,20 @@ export default function GroupDetail() {
         <Layout.Section>
           <Card>
             <BlockStack gap="400">
-              <InlineStack align="space-between" blockAlign="center">
-                <BlockStack gap="050">
-                  <Text variant="headingSm" fontWeight="semibold">Product targeting</Text>
-                  <Text variant="bodySm" tone="subdued">Choose which products show these fields.</Text>
-                </BlockStack>
-
-              </InlineStack>
+              <BlockStack gap="050">
+                <Text variant="headingSm" fontWeight="semibold">Product targeting</Text>
+                <Text variant="bodySm" tone="subdued">Choose which products show these fields.</Text>
+              </BlockStack>
               <Divider />
+
               {group.productId === "none" ? (
-                <BlockStack gap="300">
-                  <InlineStack align="space-between" blockAlign="center">
-                    <InlineStack gap="200" blockAlign="center">
-                      <Badge tone="critical">Hidden from all products</Badge>
-                      <Text variant="bodySm" tone="subdued">Fields won't show on any product page</Text>
-                    </InlineStack>
-                    <Button size="slim" onClick={removeProduct}>Show on all products</Button>
+                <InlineStack align="space-between" blockAlign="center">
+                  <InlineStack gap="200" blockAlign="center">
+                    <Badge tone="critical">Hidden from all products</Badge>
+                    <Text variant="bodySm" tone="subdued">Fields won't show on any product page</Text>
                   </InlineStack>
-                </BlockStack>
+                  <Button size="slim" onClick={removeProduct}>Show on all products</Button>
+                </InlineStack>
               ) : targetItems.length > 0 ? (
                 <BlockStack gap="300">
                   <InlineStack align="space-between" blockAlign="start">
@@ -359,23 +510,31 @@ export default function GroupDetail() {
                       </Badge>
                       <InlineStack gap="150" wrap>
                         {targetItems.map((item) => (
-                          <Box key={item.id} background="bg-surface-secondary" borderRadius="200" paddingInline="300" paddingBlock="100">
+                          <Box
+                            key={item.id}
+                            background="bg-surface-secondary"
+                            borderRadius="200"
+                            paddingInline="300"
+                            paddingBlock="100"
+                          >
                             <InlineStack gap="100" blockAlign="center">
                               <Text variant="bodySm" fontWeight="medium">{item.title}</Text>
                               <div
-                                style={{cursor:"pointer", color:"#666", fontWeight:"bold", lineHeight:1}}
+                                style={{ cursor: "pointer", color: "#666", fontWeight: "bold", lineHeight: 1 }}
                                 onClick={() => {
                                   const remaining = group.productId
                                     .split(",")
-                                    .map(id => id.trim())
-                                    .filter(id => id !== item.id)
+                                    .map((id) => id.trim())
+                                    .filter((id) => id !== item.id)
                                     .join(",");
                                   const form = new FormData();
                                   form.append("intent", "setProduct");
                                   form.append("productId", remaining);
                                   fetcher.submit(form, { method: "POST" });
                                 }}
-                              >×</div>
+                              >
+                                ×
+                              </div>
                             </InlineStack>
                           </Box>
                         ))}
@@ -388,12 +547,7 @@ export default function GroupDetail() {
                         <Button size="slim" onClick={pickProduct}>Change products</Button>
                       )}
                       <Button size="slim" onClick={removeProduct}>Show on all</Button>
-                      <Button size="slim" tone="critical" onClick={() => {
-                        const form = new FormData();
-                        form.append("intent", "setProduct");
-                        form.append("productId", "none");
-                        fetcher.submit(form, { method: "POST" });
-                      }}>Hide from all</Button>
+                      <Button size="slim" tone="critical" onClick={hideFromAll}>Hide from all</Button>
                     </InlineStack>
                   </InlineStack>
                 </BlockStack>
@@ -406,12 +560,7 @@ export default function GroupDetail() {
                   <InlineStack gap="200">
                     <Button size="slim" onClick={pickProduct}>Limit to specific products</Button>
                     <Button size="slim" onClick={pickCollection}>Limit to collections</Button>
-                    <Button size="slim" tone="critical" onClick={() => {
-                      const form = new FormData();
-                      form.append("intent", "setProduct");
-                      form.append("productId", "none");
-                      fetcher.submit(form, { method: "POST" });
-                    }}>Hide from all products</Button>
+                    <Button size="slim" tone="critical" onClick={hideFromAll}>Hide from all products</Button>
                   </InlineStack>
                 </BlockStack>
               )}
@@ -419,114 +568,213 @@ export default function GroupDetail() {
           </Card>
         </Layout.Section>
 
-        {/* Fields */}
+        {/* Fields + Preview side by side */}
         <Layout.Section>
-          <Card padding="0">
-            <Box
-              paddingInline="400"
-              paddingBlock="300"
-              borderBlockEndWidth="025"
-              borderColor="border"
-            >
-              <InlineStack align="space-between" blockAlign="center">
-                <BlockStack gap="050">
-                  <Text variant="headingSm" fontWeight="semibold">Fields</Text>
-                  <Text variant="bodySm" tone="subdued">
-                    {group.fields.length} field{group.fields.length !== 1 ? "s" : ""} — shown in order below
-                  </Text>
-                </BlockStack>
-                <Button
-                  variant="primary"
-                  icon={PlusCircleIcon}
-                  onClick={() => setShowModal(true)}
-                  size="slim"
-                >
-                  Add field
-                </Button>
-              </InlineStack>
-            </Box>
+          <InlineGrid columns={{ xs: 1, md: "2fr 1fr" }} gap="400">
 
-            {group.fields.length === 0 ? (
-              <Box padding="800">
-                <EmptyState
-                  heading="No fields yet"
-                  action={{
-                    content: "Add your first field",
-                    onAction: () => setShowModal(true),
-                  }}
-                  image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
-                >
-                  <p>Add text inputs, dropdowns, checkboxes, or agreement fields to collect information from customers.</p>
-                </EmptyState>
-              </Box>
-            ) : (
-              <BlockStack>
-                {fieldList.map((field, index) => (
-                  <div
-                    key={field.id}
-                    draggable
-                    onDragStart={() => handleFieldDragStart(index)}
-                    onDragOver={(e) => handleFieldDragOver(e, index)}
-                    onDragEnd={handleFieldDragEnd}
+            {/* Fields list */}
+            <Card padding="0">
+              <Box
+                paddingInline="400"
+                paddingBlock="300"
+                borderBlockEndWidth="025"
+                borderColor="border"
+              >
+                <InlineStack align="space-between" blockAlign="center">
+                  <BlockStack gap="050">
+                    <Text variant="headingSm" fontWeight="semibold">Fields</Text>
+                    <Text variant="bodySm" tone="subdued">
+                      {group.fields.length} field{group.fields.length !== 1 ? "s" : ""} — drag to reorder
+                    </Text>
+                  </BlockStack>
+                  <Button
+                    variant="primary"
+                    icon={PlusCircleIcon}
+                    onClick={() => setShowModal(true)}
+                    size="slim"
                   >
-                    <Box
-                      paddingInline="400"
-                      paddingBlock="300"
-                      background={dragFieldIndex === index ? "bg-surface-secondary" : undefined}
+                    Add field
+                  </Button>
+                </InlineStack>
+              </Box>
+
+              {fieldList.length === 0 ? (
+                <Box padding="800">
+                  <EmptyState
+                    heading="No fields yet"
+                    action={{ content: "Add your first field", onAction: () => setShowModal(true) }}
+                    image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
+                  >
+                    <p>Add text inputs, dropdowns, or checkboxes to collect info from customers.</p>
+                  </EmptyState>
+                </Box>
+              ) : (
+                <BlockStack>
+                  {fieldList.map((field, index) => (
+                    <div
+                      key={field.id}
+                      draggable
+                      onDragStart={() => handleFieldDragStart(index)}
+                      onDragOver={(e) => handleFieldDragOver(e, index)}
+                      onDragEnd={handleFieldDragEnd}
                     >
-                      <InlineStack align="space-between" blockAlign="center" wrap={false}>
-                        <InlineStack gap="300" blockAlign="center" wrap={false}>
-                          <div style={{ color: "#8c9196", display: "flex", cursor: "grab", flexShrink: 0 }}>
-                            <Icon source={DragHandleIcon} />
-                          </div>
-                          <div style={{
-                            background: FIELD_COLORS[field.type],
-                            borderRadius: "8px",
-                            padding: "8px",
-                            display: "flex",
-                            flexShrink: 0,
-                          }}>
-                            <Icon source={FIELD_ICONS[field.type]} />
-                          </div>
-                          <BlockStack gap="050">
-                            <Text variant="bodyMd" fontWeight="semibold">{field.label}</Text>
-                            <InlineStack gap="200">
-                              <Badge tone={FIELD_TONE[field.type]}>
-                                {FIELD_TYPE_LABELS[field.type]}
-                              </Badge>
-                              {field.type === "DROPDOWN" && (
-                                <Text variant="bodySm" tone="subdued">
-                                  {field.options.length} option{field.options.length !== 1 ? "s" : ""}
-                                </Text>
-                              )}
+                      <Box
+                        paddingInline="400"
+                        paddingBlock="300"
+                        background={dragFieldIndex === index ? "bg-surface-secondary" : undefined}
+                      >
+                        <BlockStack gap="200">
+                          <InlineStack align="space-between" blockAlign="center" wrap={false}>
+                            <InlineStack gap="300" blockAlign="center" wrap={false}>
+                              <div style={{ color: "#8c9196", display: "flex", cursor: "grab", flexShrink: 0 }}>
+                                <Icon source={DragHandleIcon} />
+                              </div>
+                              <div style={{
+                                background: FIELD_COLORS[field.type],
+                                borderRadius: "8px",
+                                padding: "8px",
+                                display: "flex",
+                                flexShrink: 0,
+                              }}>
+                                <Icon source={FIELD_ICONS[field.type]} />
+                              </div>
+                              <BlockStack gap="050">
+                                {editingFieldId === field.id ? (
+                                  <InlineStack gap="100" blockAlign="center">
+                                    <div style={{ minWidth: "160px" }}>
+                                      <TextField
+                                        value={editingLabel}
+                                        onChange={setEditingLabel}
+                                        autoComplete="off"
+                                        autoFocus
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") saveEdit(field.id);
+                                          if (e.key === "Escape") setEditingFieldId(null);
+                                        }}
+                                        size="slim"
+                                      />
+                                    </div>
+                                    <Button size="micro" icon={CheckIcon} onClick={() => saveEdit(field.id)} />
+                                    <Button size="micro" icon={XIcon} onClick={() => setEditingFieldId(null)} />
+                                  </InlineStack>
+                                ) : (
+                                  <Text variant="bodyMd" fontWeight="semibold">{field.label}</Text>
+                                )}
+                                <InlineStack gap="200" blockAlign="center">
+                                  <Badge tone={FIELD_TONE[field.type]}>
+                                    {FIELD_TYPE_LABELS[field.type]}
+                                  </Badge>
+                                  {field.required && (
+                                    <Badge tone="attention">Required</Badge>
+                                  )}
+                                  {field.type === "DROPDOWN" && (
+                                    <Text variant="bodySm" tone="subdued">
+                                      {field.options.length} option{field.options.length !== 1 ? "s" : ""}
+                                    </Text>
+                                  )}
+                                </InlineStack>
+                              </BlockStack>
                             </InlineStack>
-                          </BlockStack>
-                        </InlineStack>
-                        <InlineStack gap="200">
-                          {field.type === "DROPDOWN" && (
-                            <Button
-                              size="slim"
-                              icon={EditIcon}
-                              onClick={() => navigate(`/app/fields/${field.id}/options`)}
-                            >
-                              Options
-                            </Button>
-                          )}
-                          <Button
-                            size="slim"
-                            icon={DeleteIcon}
-                            tone="critical"
-                            onClick={() => deleteField(field.id)}
-                          />
-                        </InlineStack>
-                      </InlineStack>
-                    </Box>
-                    {index < fieldList.length - 1 && <Divider />}
+
+                            {/* Actions */}
+                            <InlineStack gap="100" wrap={false}>
+                              <Tooltip content={field.required ? "Mark optional" : "Mark required"}>
+                                <Button
+                                  size="slim"
+                                  tone={field.required ? "critical" : undefined}
+                                  onClick={() => toggleRequired(field.id)}
+                                >
+                                  {field.required ? "Required" : "Optional"}
+                                </Button>
+                              </Tooltip>
+                              {field.type === "DROPDOWN" && (
+                                <Button
+                                  size="slim"
+                                  icon={EditIcon}
+                                  onClick={() => navigate(`/app/fields/${field.id}/options`)}
+                                >
+                                  Options
+                                </Button>
+                              )}
+                              <Tooltip content="Edit label">
+                                <Button
+                                  size="slim"
+                                  icon={EditIcon}
+                                  onClick={() => startEdit(field)}
+                                />
+                              </Tooltip>
+                              <Tooltip content="Duplicate field">
+                                <Button
+                                  size="slim"
+                                  icon={DuplicateIcon}
+                                  onClick={() => copyField(field.id)}
+                                />
+                              </Tooltip>
+                              <Tooltip content="Delete field">
+                                <Button
+                                  size="slim"
+                                  icon={DeleteIcon}
+                                  tone="critical"
+                                  onClick={() => deleteField(field.id)}
+                                />
+                              </Tooltip>
+                            </InlineStack>
+                          </InlineStack>
+                        </BlockStack>
+                      </Box>
+                      {index < fieldList.length - 1 && <Divider />}
+                    </div>
+                  ))}
+                </BlockStack>
+              )}
+            </Card>
+
+            {/* Live Preview */}
+            <Card>
+              <BlockStack gap="400">
+                <BlockStack gap="050">
+                  <Text variant="headingSm" fontWeight="semibold">Storefront preview</Text>
+                  <Text variant="bodySm" tone="subdued">How customers will see your fields</Text>
+                </BlockStack>
+                <Divider />
+                {fieldList.length === 0 ? (
+                  <Box paddingBlock="400">
+                    <Text variant="bodySm" tone="subdued" alignment="center">
+                      Add fields to see a preview
+                    </Text>
+                  </Box>
+                ) : (
+                  <div style={{
+                    background: "#f9fafb",
+                    borderRadius: "8px",
+                    padding: "16px",
+                    border: "1px solid #e1e3e5",
+                  }}>
+                    <div style={{ fontSize: "12px", color: "#8c9196", marginBottom: "12px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      Product page
+                    </div>
+                    {fieldList.map((field) => (
+                      <FieldPreview key={field.id} field={field} />
+                    ))}
+                    <div style={{ marginTop: "16px" }}>
+                      <div style={{
+                        background: "#008060",
+                        color: "white",
+                        padding: "10px",
+                        borderRadius: "6px",
+                        textAlign: "center",
+                        fontSize: "14px",
+                        fontWeight: 600,
+                      }}>
+                        Add to cart
+                      </div>
+                    </div>
                   </div>
-                ))}
+                )}
               </BlockStack>
-            )}
-          </Card>
+            </Card>
+
+          </InlineGrid>
         </Layout.Section>
       </Layout>
 
@@ -553,6 +801,7 @@ export default function GroupDetail() {
               autoComplete="off"
               helpText="This is what customers will see on the product page."
               autoFocus
+              onKeyDown={(e) => { if (e.key === "Enter" && label.trim()) submitField(); }}
             />
             <Select
               label="Field type"
@@ -596,7 +845,9 @@ export default function GroupDetail() {
         <Modal.Section>
           <BlockStack gap="300">
             <Text>Are you sure you want to delete <Text as="span" fontWeight="bold">"{group.name}"</Text>?</Text>
-            <Text tone="subdued">This will permanently delete the group and all {group.fields.length} field{group.fields.length !== 1 ? "s" : ""} inside it. This action cannot be undone.</Text>
+            <Text tone="subdued">
+              This will permanently delete the group and all {group.fields.length} field{group.fields.length !== 1 ? "s" : ""} inside it. This action cannot be undone.
+            </Text>
           </BlockStack>
         </Modal.Section>
       </Modal>
