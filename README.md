@@ -236,3 +236,4 @@ Internationalization:
 
 - [Internationalizing your app](https://shopify.dev/docs/apps/best-practices/internationalization/getting-started)
 # product-fields-terms
+# force rebuild Thu Sep  3 18:20:55 +06 2026
