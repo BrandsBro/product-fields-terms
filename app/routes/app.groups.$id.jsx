@@ -22,7 +22,6 @@ import {
   Icon,
   InlineGrid,
   Tooltip,
-  Collapsible,
 } from "@shopify/polaris";
 import {
   TextIcon,
@@ -158,7 +157,6 @@ export const action = async ({ request, params }) => {
     return redirect("/app");
   }
 
-  // Option intents
   if (intent === "addOption") {
     const fieldId = formData.get("fieldId");
     const count = await db.fieldOption.count({ where: { fieldId } });
@@ -196,7 +194,7 @@ const FIELD_ICONS = { TEXT: TextIcon, DROPDOWN: SelectIcon, CHECKBOX: CheckboxIc
 const FIELD_COLORS = { TEXT: "#e3f2fd", DROPDOWN: "#e8f5e9", CHECKBOX: "#fce4ec", AGREEMENT: "#fff3e0" };
 const FIELD_TONE = { TEXT: "info", DROPDOWN: "success", CHECKBOX: "critical", AGREEMENT: "warning" };
 
-function FieldPreview({ field }) {
+function FieldPreview({ field, options }) {
   const baseInput = {
     width: "100%", padding: "6px 10px", borderRadius: "6px",
     border: "1px solid #c9cccf", fontSize: "13px", background: "#fff", boxSizing: "border-box",
@@ -213,7 +211,7 @@ function FieldPreview({ field }) {
       {field.type === "DROPDOWN" && (
         <select style={{ ...baseInput, appearance: "auto" }} disabled>
           <option>Select an option</option>
-          {field.options?.map((o) => <option key={o.id}>{o.label}</option>)}
+          {(options || []).map((o, i) => <option key={o.id || i}>{o.label}</option>)}
         </select>
       )}
       {(field.type === "CHECKBOX" || field.type === "AGREEMENT") && (
@@ -226,67 +224,42 @@ function FieldPreview({ field }) {
   );
 }
 
-// Inline options panel for dropdown fields
-function InlineOptionsPanel({ field, fetcher }) {
+function InlineOptionsPanel({ field, options, onAdd, onDelete, onReorder }) {
   const [optionLabel, setOptionLabel] = useState("");
-  const [options, setOptions] = useState(field.options || []);
   const [dragIndex, setDragIndex] = useState(null);
+  const [localOptions, setLocalOptions] = useState(options);
 
-  useEffect(() => { setOptions(field.options || []); }, [field.options]);
+  useEffect(() => { setLocalOptions(options); }, [options]);
 
   const addOption = () => {
     if (!optionLabel.trim()) return;
-    const temp = { id: "temp-" + Date.now(), label: optionLabel.trim(), order: options.length };
-    setOptions([...options, temp]);
-    const form = new FormData();
-    form.append("intent", "addOption");
-    form.append("fieldId", field.id);
-    form.append("label", optionLabel.trim());
-    fetcher.submit(form, { method: "POST" });
+    onAdd(field.id, optionLabel.trim());
     setOptionLabel("");
-  };
-
-  const deleteOption = (optionId) => {
-    setOptions(options.filter((o) => o.id !== optionId));
-    const form = new FormData();
-    form.append("intent", "deleteOption");
-    form.append("optionId", optionId);
-    fetcher.submit(form, { method: "POST" });
   };
 
   const handleDragStart = (index) => setDragIndex(index);
   const handleDragOver = (e, index) => {
     e.preventDefault();
     if (dragIndex === null || dragIndex === index) return;
-    const newOptions = [...options];
+    const newOptions = [...localOptions];
     const dragged = newOptions.splice(dragIndex, 1)[0];
     newOptions.splice(index, 0, dragged);
-    setOptions(newOptions);
+    setLocalOptions(newOptions);
     setDragIndex(index);
   };
   const handleDragEnd = () => {
     setDragIndex(null);
-    const form = new FormData();
-    form.append("intent", "reorderOptions");
-    options.forEach((o) => form.append("ids", o.id));
-    fetcher.submit(form, { method: "POST" });
+    onReorder(field.id, localOptions);
   };
 
   return (
-    <Box
-      background="bg-surface-secondary"
-      paddingInline="400"
-      paddingBlock="300"
-      borderBlockStartWidth="025"
-      borderColor="border"
-    >
+    <Box background="bg-surface-secondary" paddingInline="400" paddingBlock="300" borderBlockStartWidth="025" borderColor="border">
       <BlockStack gap="300">
         <Text variant="bodySm" fontWeight="semibold" tone="subdued">DROPDOWN OPTIONS</Text>
 
-        {/* Existing options */}
-        {options.length > 0 && (
+        {localOptions.length > 0 && (
           <BlockStack gap="0">
-            {options.map((option, index) => (
+            {localOptions.map((option, index) => (
               <div
                 key={option.id}
                 draggable
@@ -313,21 +286,13 @@ function InlineOptionsPanel({ field, fetcher }) {
                 </div>
                 <Text variant="bodySm" as="span">{option.label}</Text>
                 <div style={{ marginLeft: "auto" }}>
-                  <Button
-                    icon={DeleteIcon}
-                    tone="critical"
-                    variant="plain"
-                    size="slim"
-                    onClick={() => deleteOption(option.id)}
-                    accessibilityLabel="Delete option"
-                  />
+                  <Button icon={DeleteIcon} tone="critical" variant="plain" size="slim" onClick={() => onDelete(field.id, option.id)} accessibilityLabel="Delete option" />
                 </div>
               </div>
             ))}
           </BlockStack>
         )}
 
-        {/* Add option input */}
         <InlineStack gap="200" blockAlign="end">
           <div style={{ flex: 1 }}>
             <TextField
@@ -337,22 +302,15 @@ function InlineOptionsPanel({ field, fetcher }) {
               onChange={setOptionLabel}
               placeholder="e.g. Red, Blue, Large..."
               autoComplete="off"
-              size="slim"
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addOption(); } }}
             />
           </div>
-          <Button
-            size="slim"
-            variant="primary"
-            icon={PlusCircleIcon}
-            onClick={addOption}
-            disabled={!optionLabel.trim()}
-          >
+          <Button size="slim" variant="primary" icon={PlusCircleIcon} onClick={addOption} disabled={!optionLabel.trim()}>
             Add
           </Button>
         </InlineStack>
 
-        {options.length === 0 && (
+        {localOptions.length === 0 && (
           <Text variant="bodySm" tone="subdued">No options yet. Add some above.</Text>
         )}
       </BlockStack>
@@ -376,11 +334,30 @@ export default function GroupDetail() {
   const [editingFieldId, setEditingFieldId] = useState(null);
   const [editingLabel, setEditingLabel] = useState("");
   const [expandedOptions, setExpandedOptions] = useState({});
+  // Lifted options state: { [fieldId]: option[] }
+  const [fieldOptions, setFieldOptions] = useState(() => {
+    const map = {};
+    group.fields.forEach((f) => { map[f.id] = f.options || []; });
+    return map;
+  });
 
   const isSubmitting = fetcher.state === "submitting";
 
   useEffect(() => {
-    if (dragFieldIndex === null) setFieldList(group.fields);
+    if (dragFieldIndex === null) {
+      setFieldList(group.fields);
+      // Merge loader options into fieldOptions (keep optimistic adds)
+      setFieldOptions((prev) => {
+        const next = { ...prev };
+        group.fields.forEach((f) => {
+          // Only update if loader has more/different options (avoid wiping optimistic)
+          if (!prev[f.id] || f.options.length >= prev[f.id].filter(o => !o.id.startsWith("temp-")).length) {
+            next[f.id] = f.options || [];
+          }
+        });
+        return next;
+      });
+    }
   }, [group.fields]);
 
   useEffect(() => {
@@ -391,6 +368,32 @@ export default function GroupDetail() {
       setPlaceholder("");
     }
   }, [fetcher.data, fetcher.state]);
+
+  const handleAddOption = (fieldId, label) => {
+    const temp = { id: "temp-" + Date.now(), label, order: (fieldOptions[fieldId] || []).length };
+    setFieldOptions((prev) => ({ ...prev, [fieldId]: [...(prev[fieldId] || []), temp] }));
+    const form = new FormData();
+    form.append("intent", "addOption");
+    form.append("fieldId", fieldId);
+    form.append("label", label);
+    fetcher.submit(form, { method: "POST" });
+  };
+
+  const handleDeleteOption = (fieldId, optionId) => {
+    setFieldOptions((prev) => ({ ...prev, [fieldId]: (prev[fieldId] || []).filter((o) => o.id !== optionId) }));
+    const form = new FormData();
+    form.append("intent", "deleteOption");
+    form.append("optionId", optionId);
+    fetcher.submit(form, { method: "POST" });
+  };
+
+  const handleReorderOptions = (fieldId, newOptions) => {
+    setFieldOptions((prev) => ({ ...prev, [fieldId]: newOptions }));
+    const form = new FormData();
+    form.append("intent", "reorderOptions");
+    newOptions.forEach((o) => form.append("ids", o.id));
+    fetcher.submit(form, { method: "POST" });
+  };
 
   const handleFieldDragStart = (index) => setDragFieldIndex(index);
   const handleFieldDragOver = (e, index) => {
@@ -626,7 +629,6 @@ export default function GroupDetail() {
         <Layout.Section>
           <InlineGrid columns={{ xs: 1, md: "2fr 1fr" }} gap="400">
 
-            {/* Fields list */}
             <Card padding="0">
               <Box paddingInline="400" paddingBlock="300" borderBlockEndWidth="025" borderColor="border">
                 <InlineStack align="space-between" blockAlign="center">
@@ -701,7 +703,7 @@ export default function GroupDetail() {
                                 {field.required && <Badge tone="attention">Required</Badge>}
                                 {field.type === "DROPDOWN" && (
                                   <Text variant="bodySm" tone="subdued">
-                                    {field.options.length} option{field.options.length !== 1 ? "s" : ""}
+                                    {(fieldOptions[field.id] || []).length} option{(fieldOptions[field.id] || []).length !== 1 ? "s" : ""}
                                   </Text>
                                 )}
                               </InlineStack>
@@ -709,9 +711,13 @@ export default function GroupDetail() {
                           </InlineStack>
 
                           <InlineStack gap="100" wrap={false}>
-                            <Tooltip content={field.required ? "Mark optional" : "Mark required"}>
-                              <Button size="slim" tone={field.required ? "critical" : undefined} onClick={() => toggleRequired(field.id)}>
-                                {field.required ? "Required" : "Optional"}
+                            <Tooltip content={field.required ? "Click to make optional" : "Click to make required"}>
+                              <Button
+                                size="slim"
+                                tone={field.required ? "critical" : undefined}
+                                onClick={() => toggleRequired(field.id)}
+                              >
+                                {field.required ? "Required ✓" : "Make required"}
                               </Button>
                             </Tooltip>
                             {field.type === "DROPDOWN" && (
@@ -736,9 +742,15 @@ export default function GroupDetail() {
                         </InlineStack>
                       </Box>
 
-                      {/* Inline options panel */}
                       {field.type === "DROPDOWN" && expandedOptions[field.id] && (
-                        <InlineOptionsPanel field={field} fetcher={fetcher} />
+                        <InlineOptionsPanel
+                          field={field}
+                          options={fieldOptions[field.id] || []}
+                          onAdd={handleAddOption}
+                          onDelete={handleDeleteOption}
+                          onReorder={handleReorderOptions}
+                          fetcher={fetcher}
+                        />
                       )}
 
                       {index < fieldList.length - 1 && <Divider />}
@@ -765,7 +777,13 @@ export default function GroupDetail() {
                     <div style={{ fontSize: "12px", color: "#8c9196", marginBottom: "12px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                       Product page
                     </div>
-                    {fieldList.map((field) => <FieldPreview key={field.id} field={field} />)}
+                    {fieldList.map((field) => (
+                      <FieldPreview
+                        key={field.id}
+                        field={field}
+                        options={fieldOptions[field.id] || []}
+                      />
+                    ))}
                     <div style={{ marginTop: "16px", background: "#008060", color: "white", padding: "10px", borderRadius: "6px", textAlign: "center", fontSize: "14px", fontWeight: 600 }}>
                       Add to cart
                     </div>
@@ -778,7 +796,6 @@ export default function GroupDetail() {
         </Layout.Section>
       </Layout>
 
-      {/* Add Field Modal */}
       <Modal
         open={showModal}
         onClose={() => setShowModal(false)}
@@ -822,7 +839,6 @@ export default function GroupDetail() {
         </Modal.Section>
       </Modal>
 
-      {/* Delete Group Modal */}
       <Modal
         open={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}
