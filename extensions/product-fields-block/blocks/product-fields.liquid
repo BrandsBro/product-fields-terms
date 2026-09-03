@@ -138,8 +138,8 @@
             atcBtn.disabled = false;
             atcBtn.textContent = settings.atcText || 'Add to cart';
           }, 2000);
-          var cartTrigger = document.querySelector('[data-cart-toggle], [data-drawer-toggle="drawer-cart"], #cart-icon-bubble, .cart-count-bubble');
-          if (cartTrigger) cartTrigger.click();
+          window.location.href = "/cart";
+
         })
         .catch(function() {
           atcBtn.disabled = false;
