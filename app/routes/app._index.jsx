@@ -3,7 +3,6 @@ import { useState, useEffect } from "react";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
-import { useState } from "react";
 import {
   Page,
   Layout,
