@@ -6,13 +6,9 @@ export const loader = async ({ request }) => {
   const productId = url.searchParams.get("productId");
   const collectionIdsParam = url.searchParams.get("collectionIds") || "";
 
-  if (!shop) {
-    return Response.json({ fields: [] }, { status: 400 });
-  }
-
-  // Basic shop domain validation
+  if (!shop) return Response.json({ fields: [], settings: null }, { status: 400 });
   if (!shop.includes(".myshopify.com") && !shop.includes(".shopify.com")) {
-    return Response.json({ fields: [] }, { status: 400 });
+    return Response.json({ fields: [], settings: null }, { status: 400 });
   }
 
   const productGid = `gid://shopify/Product/${productId}`;
@@ -22,33 +18,41 @@ export const loader = async ({ request }) => {
     .filter(Boolean)
     .map((id) => `gid://shopify/Collection/${id}`);
 
-  // Fetch all active groups for this shop; filter targeting in JS since
-  // productId can hold a comma-separated list of product or collection GIDs.
-  const allGroups = await db.fieldGroup.findMany({
-    where: { shop, isActive: true },
-    include: {
-      fields: {
-        include: { options: { orderBy: { order: "asc" } } },
-        orderBy: { order: "asc" },
+  const [allGroups, shopSettings] = await Promise.all([
+    db.fieldGroup.findMany({
+      where: { shop, isActive: true },
+      include: {
+        fields: {
+          include: { options: { orderBy: { order: "asc" } } },
+          orderBy: { order: "asc" },
+        },
       },
-    },
-  });
+    }),
+    db.shopSettings.findUnique({ where: { shop } }),
+  ]);
 
   const groups = allGroups.filter((group) => {
-    if (!group.productId) return true; // applies to all products
-    if (group.productId === "none") return false; // hidden from all products
-
+    if (!group.productId) return true;
+    if (group.productId === "none") return false;
     const targets = group.productId.split(",").map((id) => id.trim()).filter(Boolean);
     if (targets.length === 0) return true;
-
-    return targets.some(
-      (target) => target === productGid || collectionGids.includes(target)
-    );
+    return targets.some((target) => target === productGid || collectionGids.includes(target));
   });
 
   const fields = groups.flatMap((group) => group.fields);
 
-  return Response.json({ fields }, {
+  const settings = shopSettings || {
+    enableFormlyCart: false,
+    atcText: "Add to cart",
+    atcColor: "#000000",
+    atcTextColor: "#ffffff",
+    buyNowEnabled: true,
+    buyNowText: "Buy it now",
+    buyNowColor: "#5a31f4",
+    buyNowTextColor: "#ffffff",
+  };
+
+  return Response.json({ fields, settings }, {
     headers: {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET",
