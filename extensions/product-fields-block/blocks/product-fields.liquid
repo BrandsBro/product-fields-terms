@@ -4,10 +4,16 @@
   .pf-label { font-size:14px; font-weight:500; color:#1a1a1a; }
   .pf-input, .pf-select { width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:6px; font-size:14px; box-sizing:border-box; background:white; font-family:inherit; }
   .pf-input:focus, .pf-select:focus { outline:none; border-color:#000; }
+  .pf-input.pf-error, .pf-select.pf-error { border-color:#d72c0d !important; }
   .pf-checkbox-wrap { display:flex; align-items:center; gap:8px; }
   .pf-agreement-wrap { display:flex; align-items:flex-start; gap:8px; padding:12px; background:#f9fafb; border-radius:6px; border:1px solid #e5e7eb; }
   .pf-checkbox { width:16px; height:16px; cursor:pointer; flex-shrink:0; margin-top:2px; }
   .pf-checkbox-label { font-size:14px; color:#1a1a1a; cursor:pointer; line-height:1.5; }
+  .pf-required { color:#d72c0d; margin-left:3px; }
+  .pf-error-msg { color:#d72c0d; font-size:12px; margin-top:2px; display:none; }
+  .pf-error-msg.pf-visible { display:block; }
+  .pf-global-error { color:#d72c0d; font-size:13px; padding:10px 12px; background:#fff4f4; border:1px solid #ffc9c9; border-radius:6px; display:none; margin-top:4px; }
+  .pf-global-error.pf-visible { display:block; }
 </style>
 
 <div id="pf-block-{{ block.id }}"></div>
@@ -32,11 +38,58 @@
   };
   var pfFields = [];
 
+  function validateFields() {
+    var wrapper = document.getElementById('pf-wrapper-' + blockId);
+    if (!wrapper) return true;
+    var valid = true;
+    pfFields.forEach(function(field) {
+      if (!field.required) return;
+      var el = wrapper.querySelector('[data-pf-label="' + field.label + '"]');
+      var errEl = wrapper.querySelector('[data-pf-error="' + field.label + '"]');
+      if (!el) return;
+      var isEmpty = false;
+      if (el.type === 'checkbox') {
+        isEmpty = !el.checked;
+      } else {
+        isEmpty = !el.value || el.value.trim() === '' || el.value === 'Select an option';
+      }
+      if (isEmpty) {
+        el.classList.add('pf-error');
+        if (errEl) { errEl.classList.add('pf-visible'); }
+        valid = false;
+      } else {
+        el.classList.remove('pf-error');
+        if (errEl) { errEl.classList.remove('pf-visible'); }
+      }
+    });
+    var globalErr = document.getElementById('pf-global-error-' + blockId);
+    if (globalErr) {
+      if (!valid) globalErr.classList.add('pf-visible');
+      else globalErr.classList.remove('pf-visible');
+    }
+    return valid;
+  }
 
+  function collectProperties() {
+    var wrapper = document.getElementById('pf-wrapper-' + blockId);
+    var properties = {};
+    if (wrapper) {
+      wrapper.querySelectorAll('[data-pf-label]').forEach(function(el) {
+        var label = el.dataset.pfLabel;
+        if (el.type === 'checkbox') {
+          if (el.checked) properties[label] = el.dataset.pfValue;
+        } else if (el.value && el.value !== 'Select an option') {
+          properties[label] = el.value;
+        }
+      });
+    }
+    return properties;
+  }
 
   var apiUrl = appUrl + '/api/fields?shop=' + shop + '&productId=' + productId;
   if (collectionIds) apiUrl += '&collectionIds=' + encodeURIComponent(collectionIds);
   if (groupIds) apiUrl += '&groupIds=' + encodeURIComponent(groupIds);
+
   fetch(apiUrl)
     .then(function(res) { return res.json(); })
     .then(function(data) {
@@ -52,23 +105,29 @@
         var fieldDiv = document.createElement('div');
         fieldDiv.className = 'pf-field';
 
-        var lbl, inp, sel, div;
+        var lbl, inp, sel, div, errMsg;
 
         if (field.type === 'TEXT') {
           lbl = document.createElement('label');
-          lbl.textContent = field.label;
+          lbl.innerHTML = field.label + (field.required ? '<span class="pf-required">*</span>' : '');
           lbl.style.cssText = 'display:block; margin-bottom:4px; font-weight:500; color:' + styles.labelColor + '; font-size:' + styles.labelSize + ';';
           inp = document.createElement('input');
           inp.type = 'text';
           inp.dataset.pfLabel = field.label;
           inp.placeholder = field.placeholder || '';
           inp.style.cssText = 'width:100%; padding:10px 12px; border:1px solid ' + styles.inputBorderColor + '; border-radius:' + styles.inputBorderRadius + '; font-size:14px; box-sizing:border-box; background:' + styles.inputBg + '; color:' + styles.inputTextColor + '; font-family:inherit;';
+          inp.addEventListener('input', function() { inp.classList.remove('pf-error'); if(errMsg) errMsg.classList.remove('pf-visible'); });
+          errMsg = document.createElement('span');
+          errMsg.className = 'pf-error-msg';
+          errMsg.dataset.pfError = field.label;
+          errMsg.textContent = field.label + ' is required.';
           fieldDiv.appendChild(lbl);
           fieldDiv.appendChild(inp);
+          fieldDiv.appendChild(errMsg);
 
         } else if (field.type === 'DROPDOWN') {
           lbl = document.createElement('label');
-          lbl.textContent = field.label;
+          lbl.innerHTML = field.label + (field.required ? '<span class="pf-required">*</span>' : '');
           lbl.style.cssText = 'display:block; margin-bottom:4px; font-weight:500; color:' + styles.labelColor + '; font-size:' + styles.labelSize + ';';
           sel = document.createElement('select');
           sel.dataset.pfLabel = field.label;
@@ -83,8 +142,14 @@
             option.textContent = opt.label;
             sel.appendChild(option);
           });
+          sel.addEventListener('change', function() { sel.classList.remove('pf-error'); if(errMsg) errMsg.classList.remove('pf-visible'); });
+          errMsg = document.createElement('span');
+          errMsg.className = 'pf-error-msg';
+          errMsg.dataset.pfError = field.label;
+          errMsg.textContent = 'Please select an option.';
           fieldDiv.appendChild(lbl);
           fieldDiv.appendChild(sel);
+          fieldDiv.appendChild(errMsg);
 
         } else if (field.type === 'CHECKBOX') {
           div = document.createElement('div');
@@ -95,11 +160,16 @@
           inp.dataset.pfValue = 'Yes';
           inp.style.cssText = 'width:16px; height:16px; cursor:pointer; flex-shrink:0; accent-color:' + styles.inputBorderColor + ';';
           lbl = document.createElement('label');
-          lbl.textContent = field.label;
+          lbl.innerHTML = field.label + (field.required ? '<span class="pf-required">*</span>' : '');
           lbl.style.cssText = 'font-size:' + styles.labelSize + '; color:' + styles.labelColor + '; cursor:pointer;';
+          errMsg = document.createElement('span');
+          errMsg.className = 'pf-error-msg';
+          errMsg.dataset.pfError = field.label;
+          errMsg.textContent = 'This field is required.';
           div.appendChild(inp);
           div.appendChild(lbl);
           fieldDiv.appendChild(div);
+          fieldDiv.appendChild(errMsg);
 
         } else if (field.type === 'AGREEMENT') {
           div = document.createElement('div');
@@ -112,13 +182,25 @@
           lbl = document.createElement('label');
           lbl.textContent = field.label;
           lbl.style.cssText = 'font-size:' + styles.labelSize + '; color:' + styles.labelColor + '; cursor:pointer; line-height:1.5;';
+          errMsg = document.createElement('span');
+          errMsg.className = 'pf-error-msg';
+          errMsg.dataset.pfError = field.label;
+          errMsg.textContent = 'You must agree to continue.';
           div.appendChild(inp);
           div.appendChild(lbl);
           fieldDiv.appendChild(div);
+          fieldDiv.appendChild(errMsg);
         }
 
         wrapper.appendChild(fieldDiv);
       });
+
+      // Global error message
+      var globalErr = document.createElement('div');
+      globalErr.className = 'pf-global-error';
+      globalErr.id = 'pf-global-error-' + blockId;
+      globalErr.textContent = 'Please fill in all required fields before adding to cart.';
+      wrapper.appendChild(globalErr);
 
       container.appendChild(wrapper);
 
@@ -126,23 +208,11 @@
       var originalFetch = window.fetch;
       window.fetch = function(url, options) {
         if (typeof url === 'string' && url.includes('/cart/add')) {
-          options = options || {};
-          var wrapper = document.getElementById('pf-wrapper-' + blockId);
-          
-          // Collect field values
-          var properties = {};
-          if (wrapper) {
-            wrapper.querySelectorAll('[data-pf-label]').forEach(function(el) {
-              var label = el.dataset.pfLabel;
-              if (el.type === 'checkbox') {
-                if (el.checked) properties[label] = el.dataset.pfValue;
-              } else if (el.value) {
-                properties[label] = el.value;
-              }
-            });
+          if (!validateFields()) {
+            window.scrollTo({top: document.getElementById('pf-block-' + blockId).offsetTop - 20, behavior: 'smooth'}); return Promise.reject(new Error('Required fields missing'));
           }
-
-          // Handle JSON body
+          options = options || {};
+          var properties = collectProperties();
           if (options.body && typeof options.body === 'string') {
             try {
               var body = JSON.parse(options.body);
@@ -150,15 +220,11 @@
               options.body = JSON.stringify(body);
             } catch(e) {}
           }
-
-          // Handle FormData body
           if (options.body instanceof FormData) {
             Object.keys(properties).forEach(function(key) {
               options.body.append('properties[' + key + ']', properties[key]);
             });
           }
-
-          // If no body, create FormData
           if (!options.body) {
             var fd = new FormData();
             Object.keys(properties).forEach(function(key) {
@@ -182,70 +248,54 @@
           try {
             var data = JSON.parse(body);
             data.properties = data.properties || {};
-            var wrapper = document.getElementById('pf-wrapper-' + blockId);
-            if (wrapper) {
-              wrapper.querySelectorAll('[data-pf-label]').forEach(function(el) {
-                var label = el.dataset.pfLabel;
-                if (el.type === 'checkbox') {
-                  if (el.checked) data.properties[label] = el.dataset.pfValue;
-                } else if (el.value) {
-                  data.properties[label] = el.value;
-                }
-              });
-            }
+            var properties = collectProperties();
+            Object.assign(data.properties, properties);
             body = JSON.stringify(data);
           } catch(e) {}
         }
         return originalSend.call(this, body);
       };
 
-        // Intercept "Buy it now" / accelerated checkout (Shop Pay, PayPal, Google Pay).
-        // These bypass /cart/add entirely, so without this their custom field
-        // answers would never be captured. We add the item to cart ourselves
-        // first (with properties), then send the customer to checkout.
-        document.addEventListener('click', function(e) {
-          if (!pfFields || pfFields.length === 0) return;
-          var buyNowEl = e.target.closest && e.target.closest('shopify-accelerated-checkout, [data-shopify="payment-button"]');
-          if (!buyNowEl) return;
+      // Intercept Buy it now
+      document.addEventListener('click', function(e) {
+        if (!pfFields || pfFields.length === 0) return;
+        var buyNowEl = e.target.closest && e.target.closest('shopify-accelerated-checkout, [data-shopify="payment-button"]');
+        if (!buyNowEl) return;
 
+        if (!validateFields()) {
           e.preventDefault();
           e.stopPropagation();
           if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+          return;
+        }
 
-          var form = document.querySelector('form[action="/cart/add"][data-type="add-to-cart-form"]')
-            || document.querySelector('form[action="/cart/add"]');
-          if (!form) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
 
-          var variantInput = form.querySelector('[name="id"]');
-          var variantId = variantInput ? variantInput.value : null;
-          if (!variantId) return;
+        var form = document.querySelector('form[action="/cart/add"][data-type="add-to-cart-form"]')
+          || document.querySelector('form[action="/cart/add"]');
+        if (!form) return;
 
-          var quantityInput = form.querySelector('[name="quantity"]');
-          var quantity = quantityInput ? (parseInt(quantityInput.value, 10) || 1) : 1;
+        var variantInput = form.querySelector('[name="id"]');
+        var variantId = variantInput ? variantInput.value : null;
+        if (!variantId) return;
 
-          var properties = {};
-          var wrapperEl = document.getElementById('pf-wrapper-' + blockId);
-          if (wrapperEl) {
-            wrapperEl.querySelectorAll('[data-pf-label]').forEach(function(el) {
-              var label = el.dataset.pfLabel;
-              if (el.type === 'checkbox') {
-                if (el.checked) properties[label] = el.dataset.pfValue;
-              } else if (el.value) {
-                properties[label] = el.value;
-              }
-            });
-          }
+        var quantityInput = form.querySelector('[name="quantity"]');
+        var quantity = quantityInput ? (parseInt(quantityInput.value, 10) || 1) : 1;
 
-          fetch('/cart/add.js', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              items: [{ id: variantId, quantity: quantity, properties: properties }]
-            })
+        var properties = collectProperties();
+
+        fetch('/cart/add.js', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: [{ id: variantId, quantity: quantity, properties: properties }]
           })
-            .then(function() { window.location.href = '/checkout'; })
-            .catch(function(err) { console.error('Buy now intercept failed:', err); });
-        }, true);
+        })
+          .then(function() { window.location.href = '/checkout'; })
+          .catch(function(err) { console.error('Buy now intercept failed:', err); });
+      }, true);
     })
     .catch(function(err) { console.error('Product fields error:', err); });
 })();
@@ -256,8 +306,6 @@
   "name": "Product Options",
   "target": "section",
   "settings": [
-
-
     {
       "type": "header",
       "content": "Label styles"
