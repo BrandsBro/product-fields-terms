@@ -1,10 +1,13 @@
 import db from "../db.server";
 
 export const loader = async ({ request }) => {
+  console.log("api.fields: request received");
   const url = new URL(request.url);
   const shop = url.searchParams.get("shop");
   const productId = url.searchParams.get("productId");
   const collectionIdsParam = url.searchParams.get("collectionIds") || "";
+
+  console.log("api.fields: shop=", shop, "productId=", productId);
 
   if (!shop) return Response.json({ fields: [], settings: null }, { status: 400 });
   if (!shop.includes(".myshopify.com") && !shop.includes(".shopify.com")) {
@@ -30,18 +33,25 @@ export const loader = async ({ request }) => {
   };
 
   try {
-    const [allGroups, shopSettings] = await Promise.all([
-      db.fieldGroup.findMany({
-        where: { shop, isActive: true },
-        include: {
-          fields: {
-            include: { options: { orderBy: { order: "asc" } } },
-            orderBy: { order: "asc" },
-          },
+    console.log("api.fields: querying DB");
+    const allGroups = await db.fieldGroup.findMany({
+      where: { shop, isActive: true },
+      include: {
+        fields: {
+          include: { options: { orderBy: { order: "asc" } } },
+          orderBy: { order: "asc" },
         },
-      }),
-      db.shopSettings.findUnique({ where: { shop } }).catch(() => null),
-    ]);
+      },
+    });
+    console.log("api.fields: got groups", allGroups.length);
+
+    let shopSettings = null;
+    try {
+      shopSettings = await db.shopSettings.findUnique({ where: { shop } });
+      console.log("api.fields: got shopSettings", shopSettings);
+    } catch (settingsErr) {
+      console.error("api.fields: shopSettings error", settingsErr.message);
+    }
 
     const groups = allGroups.filter((group) => {
       if (!group.productId) return true;
@@ -54,6 +64,7 @@ export const loader = async ({ request }) => {
     const fields = groups.flatMap((group) => group.fields);
     const settings = shopSettings || defaultSettings;
 
+    console.log("api.fields: returning fields", fields.length);
     return Response.json({ fields, settings }, {
       headers: {
         "Access-Control-Allow-Origin": "*",
@@ -62,7 +73,7 @@ export const loader = async ({ request }) => {
       },
     });
   } catch (err) {
-    console.error("api.fields error:", err);
+    console.error("api.fields: FATAL ERROR", err.message, err.stack);
     return Response.json({ fields: [], settings: defaultSettings }, {
       headers: {
         "Access-Control-Allow-Origin": "*",
