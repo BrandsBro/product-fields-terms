@@ -18,30 +18,7 @@ export const loader = async ({ request }) => {
     .filter(Boolean)
     .map((id) => `gid://shopify/Collection/${id}`);
 
-  const [allGroups, shopSettings] = await Promise.all([
-    db.fieldGroup.findMany({
-      where: { shop, isActive: true },
-      include: {
-        fields: {
-          include: { options: { orderBy: { order: "asc" } } },
-          orderBy: { order: "asc" },
-        },
-      },
-    }),
-    db.shopSettings.findUnique({ where: { shop } }),
-  ]);
-
-  const groups = allGroups.filter((group) => {
-    if (!group.productId) return true;
-    if (group.productId === "none") return false;
-    const targets = group.productId.split(",").map((id) => id.trim()).filter(Boolean);
-    if (targets.length === 0) return true;
-    return targets.some((target) => target === productGid || collectionGids.includes(target));
-  });
-
-  const fields = groups.flatMap((group) => group.fields);
-
-  const settings = shopSettings || {
+  const defaultSettings = {
     enableFormlyCart: false,
     atcText: "Add to cart",
     atcColor: "#000000",
@@ -52,11 +29,45 @@ export const loader = async ({ request }) => {
     buyNowTextColor: "#ffffff",
   };
 
-  return Response.json({ fields, settings }, {
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET",
-      "Cache-Control": "public, max-age=60",
-    },
-  });
+  try {
+    const [allGroups, shopSettings] = await Promise.all([
+      db.fieldGroup.findMany({
+        where: { shop, isActive: true },
+        include: {
+          fields: {
+            include: { options: { orderBy: { order: "asc" } } },
+            orderBy: { order: "asc" },
+          },
+        },
+      }),
+      db.shopSettings.findUnique({ where: { shop } }).catch(() => null),
+    ]);
+
+    const groups = allGroups.filter((group) => {
+      if (!group.productId) return true;
+      if (group.productId === "none") return false;
+      const targets = group.productId.split(",").map((id) => id.trim()).filter(Boolean);
+      if (targets.length === 0) return true;
+      return targets.some((target) => target === productGid || collectionGids.includes(target));
+    });
+
+    const fields = groups.flatMap((group) => group.fields);
+    const settings = shopSettings || defaultSettings;
+
+    return Response.json({ fields, settings }, {
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET",
+        "Cache-Control": "public, max-age=60",
+      },
+    });
+  } catch (err) {
+    console.error("api.fields error:", err);
+    return Response.json({ fields: [], settings: defaultSettings }, {
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET",
+      },
+    });
+  }
 };
