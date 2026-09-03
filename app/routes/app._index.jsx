@@ -20,8 +20,6 @@ import {
   Checkbox,
   Banner,
   Modal,
-  SkeletonBodyText,
-  SkeletonDisplayText,
 } from "@shopify/polaris";
 import {
   ListBulletedIcon,
@@ -29,9 +27,6 @@ import {
   XCircleIcon,
   PlusCircleIcon,
   ChevronRightIcon,
-  NoteIcon,
-  ProductIcon,
-  OrderIcon,
   DeleteIcon,
 } from "@shopify/polaris-icons";
 

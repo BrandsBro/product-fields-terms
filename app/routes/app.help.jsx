@@ -1,5 +1,4 @@
 import { Page, Layout, Card, BlockStack, Text, Divider, InlineStack, Icon, Box } from "@shopify/polaris";
-import { QuestionCircleIcon, ChatIcon, EmailIcon } from "@shopify/polaris-icons";
 
 const FAQS = [
   {
