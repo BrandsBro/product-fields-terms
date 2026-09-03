@@ -14,6 +14,9 @@
   .pf-error-msg.pf-visible { display:block; }
   .pf-global-error { color:#d72c0d; font-size:13px; padding:10px 12px; background:#fff4f4; border:1px solid #ffc9c9; border-radius:6px; display:none; margin-top:4px; }
   .pf-global-error.pf-visible { display:block; }
+  .pf-atc-btn { width:100%; padding:14px; background:#000; color:#fff; border:none; border-radius:6px; font-size:16px; font-weight:600; cursor:pointer; margin-top:8px; font-family:inherit; transition:opacity 0.2s; }
+  .pf-atc-btn:hover { opacity:0.85; }
+  .pf-atc-btn:disabled { opacity:0.5; cursor:not-allowed; }
 </style>
 
 <div id="pf-block-{{ block.id }}"></div>
@@ -26,6 +29,9 @@
   var blockId = "{{ block.id }}";
   var appUrl = 'https://product-fields-terms.onrender.com';
   var groupIds = {{ block.settings.group_ids | json }};
+  var enableFormlyCart = {{ block.settings.enable_formly_cart | json }};
+  var formlyBtnColor = {{ block.settings.formly_btn_color | json }};
+  var formlyBtnText = {{ block.settings.formly_btn_text | json }};
   var styles = {
     labelColor: {{ block.settings.label_color | json }},
     labelSize: {{ block.settings.label_size | json }} + 'px',
@@ -44,28 +50,27 @@
     var valid = true;
     pfFields.forEach(function(field) {
       if (!field.required) return;
-      var el = wrapper.querySelector('[data-pf-label="' + field.label + '"]');
-      var errEl = wrapper.querySelector('[data-pf-error="' + field.label + '"]');
+      var el = wrapper.querySelector('[data-pf-label="' + CSS.escape(field.label) + '"]');
+      var errEl = wrapper.querySelector('[data-pf-error="' + CSS.escape(field.label) + '"]');
       if (!el) return;
-      var isEmpty = false;
-      if (el.type === 'checkbox') {
-        isEmpty = !el.checked;
-      } else {
-        isEmpty = !el.value || el.value.trim() === '' || el.value === 'Select an option';
-      }
+      var isEmpty = el.type === 'checkbox' ? !el.checked : (!el.value || el.value.trim() === '');
       if (isEmpty) {
         el.classList.add('pf-error');
-        if (errEl) { errEl.classList.add('pf-visible'); }
+        if (errEl) errEl.classList.add('pf-visible');
         valid = false;
       } else {
         el.classList.remove('pf-error');
-        if (errEl) { errEl.classList.remove('pf-visible'); }
+        if (errEl) errEl.classList.remove('pf-visible');
       }
     });
     var globalErr = document.getElementById('pf-global-error-' + blockId);
     if (globalErr) {
-      if (!valid) globalErr.classList.add('pf-visible');
-      else globalErr.classList.remove('pf-visible');
+      if (!valid) {
+        globalErr.classList.add('pf-visible');
+        globalErr.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } else {
+        globalErr.classList.remove('pf-visible');
+      }
     }
     return valid;
   }
@@ -73,17 +78,87 @@
   function collectProperties() {
     var wrapper = document.getElementById('pf-wrapper-' + blockId);
     var properties = {};
-    if (wrapper) {
-      wrapper.querySelectorAll('[data-pf-label]').forEach(function(el) {
-        var label = el.dataset.pfLabel;
-        if (el.type === 'checkbox') {
-          if (el.checked) properties[label] = el.dataset.pfValue;
-        } else if (el.value && el.value !== 'Select an option') {
-          properties[label] = el.value;
-        }
-      });
-    }
+    if (!wrapper) return properties;
+    wrapper.querySelectorAll('[data-pf-label]').forEach(function(el) {
+      var label = el.dataset.pfLabel;
+      if (el.type === 'checkbox') {
+        if (el.checked) properties[label] = el.dataset.pfValue;
+      } else if (el.value && el.value.trim()) {
+        properties[label] = el.value;
+      }
+    });
     return properties;
+  }
+
+  function hideThemeButtons() {
+    var selectors = [
+      'form[action="/cart/add"] button[type="submit"]',
+      'form[action="/cart/add"] input[type="submit"]',
+      '.product-form__submit',
+      '.btn--add-to-cart',
+      '.add-to-cart',
+      '[data-add-to-cart]',
+      'shopify-accelerated-checkout',
+      '[data-shopify="payment-button"]',
+      '.shopify-payment-button',
+      '.product-form__buttons',
+    ];
+    selectors.forEach(function(sel) {
+      document.querySelectorAll(sel).forEach(function(el) {
+        el.style.display = 'none';
+      });
+    });
+  }
+
+  function buildFormlyButton(form) {
+    var btn = document.createElement('button');
+    btn.className = 'pf-atc-btn';
+    btn.style.background = formlyBtnColor || '#000';
+    btn.textContent = formlyBtnText || 'Add to cart';
+    btn.addEventListener('click', function(e) {
+      e.preventDefault();
+      if (!validateFields()) return;
+
+      var variantInput = form ? form.querySelector('[name="id"]') : null;
+      var variantId = variantInput ? variantInput.value : null;
+      if (!variantId) {
+        // try meta tag
+        var meta = document.querySelector('meta[itemprop="productID"]');
+        if (meta) variantId = meta.content.replace('shopify_', '').split('_').pop();
+      }
+      if (!variantId) { alert('Could not find product variant.'); return; }
+
+      var quantityInput = form ? form.querySelector('[name="quantity"]') : null;
+      var quantity = quantityInput ? (parseInt(quantityInput.value, 10) || 1) : 1;
+
+      btn.disabled = true;
+      btn.textContent = 'Adding...';
+
+      fetch('/cart/add.js', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [{ id: parseInt(variantId), quantity: quantity, properties: collectProperties() }]
+        })
+      })
+        .then(function(res) { return res.json(); })
+        .then(function() {
+          btn.textContent = '✓ Added!';
+          setTimeout(function() {
+            btn.disabled = false;
+            btn.textContent = formlyBtnText || 'Add to cart';
+          }, 2000);
+          // open cart drawer if exists, else do nothing
+          var cartDrawerTrigger = document.querySelector('[data-cart-toggle], [data-drawer-toggle="drawer-cart"], #cart-icon-bubble');
+          if (cartDrawerTrigger) cartDrawerTrigger.click();
+        })
+        .catch(function(err) {
+          console.error('Add to cart failed:', err);
+          btn.disabled = false;
+          btn.textContent = formlyBtnText || 'Add to cart';
+        });
+    });
+    return btn;
   }
 
   var apiUrl = appUrl + '/api/fields?shop=' + shop + '&productId=' + productId;
@@ -104,7 +179,6 @@
       data.fields.forEach(function(field) {
         var fieldDiv = document.createElement('div');
         fieldDiv.className = 'pf-field';
-
         var lbl, inp, sel, div, errMsg;
 
         if (field.type === 'TEXT') {
@@ -195,107 +269,102 @@
         wrapper.appendChild(fieldDiv);
       });
 
-      // Global error message
       var globalErr = document.createElement('div');
       globalErr.className = 'pf-global-error';
       globalErr.id = 'pf-global-error-' + blockId;
       globalErr.textContent = 'Please fill in all required fields before adding to cart.';
       wrapper.appendChild(globalErr);
 
-      container.appendChild(wrapper);
-
-      // Intercept fetch requests to /cart/add
-      var originalFetch = window.fetch;
-      window.fetch = function(url, options) {
-        if (typeof url === 'string' && url.includes('/cart/add')) {
-          if (!validateFields()) {
-            window.scrollTo({top: document.getElementById('pf-block-' + blockId).offsetTop - 20, behavior: 'smooth'}); return Promise.reject(new Error('Required fields missing'));
+      // Formly cart mode
+      if (enableFormlyCart) {
+        var form = document.querySelector('form[action="/cart/add"]');
+        var btn = buildFormlyButton(form);
+        wrapper.appendChild(btn);
+        // Hide theme buttons after short delay to let theme JS finish
+        setTimeout(hideThemeButtons, 300);
+      } else {
+        // Intercept fetch
+        var originalFetch = window.fetch;
+        window.fetch = function(url, options) {
+          if (typeof url === 'string' && url.includes('/cart/add')) {
+            if (!validateFields()) {
+              return Promise.reject(new Error('Required fields missing'));
+            }
+            options = options || {};
+            var properties = collectProperties();
+            if (options.body && typeof options.body === 'string') {
+              try {
+                var body = JSON.parse(options.body);
+                body.properties = Object.assign(body.properties || {}, properties);
+                options.body = JSON.stringify(body);
+              } catch(e) {}
+            }
+            if (options.body instanceof FormData) {
+              Object.keys(properties).forEach(function(key) {
+                options.body.append('properties[' + key + ']', properties[key]);
+              });
+            }
+            if (!options.body) {
+              var fd = new FormData();
+              Object.keys(properties).forEach(function(key) {
+                fd.append('properties[' + key + ']', properties[key]);
+              });
+              options.body = fd;
+            }
           }
-          options = options || {};
-          var properties = collectProperties();
-          if (options.body && typeof options.body === 'string') {
+          return originalFetch.apply(this, arguments);
+        };
+
+        var originalOpen = XMLHttpRequest.prototype.open;
+        var originalSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function(method, url) {
+          this._url = url;
+          return originalOpen.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.send = function(body) {
+          if (this._url && this._url.includes('/cart/add') && body) {
             try {
-              var body = JSON.parse(options.body);
-              body.properties = Object.assign(body.properties || {}, properties);
-              options.body = JSON.stringify(body);
+              var data = JSON.parse(body);
+              data.properties = data.properties || {};
+              Object.assign(data.properties, collectProperties());
+              body = JSON.stringify(data);
             } catch(e) {}
           }
-          if (options.body instanceof FormData) {
-            Object.keys(properties).forEach(function(key) {
-              options.body.append('properties[' + key + ']', properties[key]);
-            });
+          return originalSend.call(this, body);
+        };
+
+        // Buy it now intercept
+        document.addEventListener('click', function(e) {
+          if (!pfFields || pfFields.length === 0) return;
+          var buyNowEl = e.target.closest && e.target.closest('shopify-accelerated-checkout, [data-shopify="payment-button"]');
+          if (!buyNowEl) return;
+          if (!validateFields()) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+            return;
           }
-          if (!options.body) {
-            var fd = new FormData();
-            Object.keys(properties).forEach(function(key) {
-              fd.append('properties[' + key + ']', properties[key]);
-            });
-            options.body = fd;
-          }
-        }
-        return originalFetch.apply(this, arguments);
-      };
-
-      // Also intercept XMLHttpRequest
-      var originalOpen = XMLHttpRequest.prototype.open;
-      var originalSend = XMLHttpRequest.prototype.send;
-      XMLHttpRequest.prototype.open = function(method, url) {
-        this._url = url;
-        return originalOpen.apply(this, arguments);
-      };
-      XMLHttpRequest.prototype.send = function(body) {
-        if (this._url && this._url.includes('/cart/add') && body) {
-          try {
-            var data = JSON.parse(body);
-            data.properties = data.properties || {};
-            var properties = collectProperties();
-            Object.assign(data.properties, properties);
-            body = JSON.stringify(data);
-          } catch(e) {}
-        }
-        return originalSend.call(this, body);
-      };
-
-      // Intercept Buy it now
-      document.addEventListener('click', function(e) {
-        if (!pfFields || pfFields.length === 0) return;
-        var buyNowEl = e.target.closest && e.target.closest('shopify-accelerated-checkout, [data-shopify="payment-button"]');
-        if (!buyNowEl) return;
-
-        if (!validateFields()) {
           e.preventDefault();
           e.stopPropagation();
           if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-          return;
-        }
-
-        e.preventDefault();
-        e.stopPropagation();
-        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-
-        var form = document.querySelector('form[action="/cart/add"][data-type="add-to-cart-form"]')
-          || document.querySelector('form[action="/cart/add"]');
-        if (!form) return;
-
-        var variantInput = form.querySelector('[name="id"]');
-        var variantId = variantInput ? variantInput.value : null;
-        if (!variantId) return;
-
-        var quantityInput = form.querySelector('[name="quantity"]');
-        var quantity = quantityInput ? (parseInt(quantityInput.value, 10) || 1) : 1;
-
-        var properties = collectProperties();
-
-        fetch('/cart/add.js', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            items: [{ id: variantId, quantity: quantity, properties: properties }]
+          var form = document.querySelector('form[action="/cart/add"][data-type="add-to-cart-form"]') || document.querySelector('form[action="/cart/add"]');
+          if (!form) return;
+          var variantInput = form.querySelector('[name="id"]');
+          var variantId = variantInput ? variantInput.value : null;
+          if (!variantId) return;
+          var quantityInput = form.querySelector('[name="quantity"]');
+          var quantity = quantityInput ? (parseInt(quantityInput.value, 10) || 1) : 1;
+          fetch('/cart/add.js', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: [{ id: variantId, quantity: quantity, properties: collectProperties() }] })
           })
-        })
-          .then(function() { window.location.href = '/checkout'; })
-          .catch(function(err) { console.error('Buy now intercept failed:', err); });
-      }, true);
+            .then(function() { window.location.href = '/checkout'; })
+            .catch(function(err) { console.error('Buy now intercept failed:', err); });
+        }, true);
+      }
+
+      container.appendChild(wrapper);
     })
     .catch(function(err) { console.error('Product fields error:', err); });
 })();
@@ -306,6 +375,31 @@
   "name": "Product Options",
   "target": "section",
   "settings": [
+    {
+      "type": "header",
+      "content": "⚙️ Cart mode"
+    },
+    {
+      "type": "checkbox",
+      "id": "enable_formly_cart",
+      "label": "Use Formly's Add to Cart button",
+      "default": false,
+      "info": "Turn ON if required fields aren't being enforced. This hides the theme's Add to Cart and Buy It Now buttons and replaces them with Formly's button."
+    },
+    {
+      "type": "text",
+      "id": "formly_btn_text",
+      "label": "Button text",
+      "default": "Add to cart",
+      "info": "Only used when Formly's button is enabled."
+    },
+    {
+      "type": "color",
+      "id": "formly_btn_color",
+      "label": "Button color",
+      "default": "#000000",
+      "info": "Only used when Formly's button is enabled."
+    },
     {
       "type": "header",
       "content": "Label styles"
