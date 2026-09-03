@@ -174,7 +174,7 @@ export const action = async ({ request, params }) => {
     await Promise.all(ids.map((id, index) => db.fieldOption.update({ where: { id }, data: { order: index } })));
   }
 
-  return { ok: true };
+  return { ok: true, intent: formData.get("intent") };
 };
 
 const FIELD_TYPES = [
@@ -334,6 +334,7 @@ export default function GroupDetail() {
   const [editingFieldId, setEditingFieldId] = useState(null);
   const [editingLabel, setEditingLabel] = useState("");
   const [expandedOptions, setExpandedOptions] = useState({});
+  const [deleteFieldTarget, setDeleteFieldTarget] = useState(null);
   // Lifted options state: { [fieldId]: option[] }
   const [fieldOptions, setFieldOptions] = useState(() => {
     const map = {};
@@ -362,6 +363,17 @@ export default function GroupDetail() {
 
   useEffect(() => {
     if (fetcher.data?.ok && fetcher.state === "idle") {
+      const intent = fetcher.data.intent;
+      if (intent === "addField") shopify.toast.show("Field added");
+      else if (intent === "deleteField") shopify.toast.show("Field deleted");
+      else if (intent === "toggleActive") shopify.toast.show("Group status updated");
+      else if (intent === "toggleRequired") shopify.toast.show("Field updated");
+      else if (intent === "editLabel") shopify.toast.show("Label saved");
+      else if (intent === "copyField") shopify.toast.show("Field duplicated");
+      else if (intent === "addOption") shopify.toast.show("Option added");
+      else if (intent === "deleteOption") shopify.toast.show("Option deleted");
+      else if (intent === "setProduct") shopify.toast.show("Targeting updated");
+      else if (intent === "reorderFields") shopify.toast.show("Order saved");
       setShowModal(false);
       setLabel("");
       setType("TEXT");
@@ -422,13 +434,19 @@ export default function GroupDetail() {
     form.append("placeholder", placeholder);
     fetcher.submit(form, { method: "POST" });
   };
-
-  const deleteField = (fieldId) => {
-    if (!confirm("Delete this field? This cannot be undone.")) return;
+  const deleteField = (fieldId) => { setDeleteFieldTarget(fieldId); };
+  const confirmDeleteField = () => {
     const form = new FormData();
     form.append("intent", "deleteField");
-    form.append("fieldId", fieldId);
+    form.append("fieldId", deleteFieldTarget);
     fetcher.submit(form, { method: "POST" });
+    setDeleteFieldTarget(null);
+  };
+
+
+
+
+
   };
 
   const toggleRequired = (fieldId) => {
@@ -851,6 +869,19 @@ export default function GroupDetail() {
             <Text>Are you sure you want to delete <Text as="span" fontWeight="bold">"{group.name}"</Text>?</Text>
             <Text tone="subdued">This will permanently delete the group and all {group.fields.length} field{group.fields.length !== 1 ? "s" : ""} inside it. This action cannot be undone.</Text>
           </BlockStack>
+        </Modal.Section>
+      </Modal>
+
+      {/* Delete Field Modal */}
+      <Modal
+        open={!!deleteFieldTarget}
+        onClose={() => setDeleteFieldTarget(null)}
+        title="Delete field"
+        primaryAction={{ content: "Delete", destructive: true, onAction: confirmDeleteField }}
+        secondaryActions={[{ content: "Cancel", onAction: () => setDeleteFieldTarget(null) }]}
+      >
+        <Modal.Section>
+          <Text>Are you sure you want to delete this field? This cannot be undone.</Text>
         </Modal.Section>
       </Modal>
     </Page>

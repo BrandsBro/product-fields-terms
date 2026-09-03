@@ -1,4 +1,5 @@
-import { useLoaderData, useNavigate, useFetcher } from "react-router";
+import { useLoaderData, useNavigate, useFetcher, useEffect } from "react-router";
+import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { useState } from "react";
@@ -67,7 +68,7 @@ export const action = async ({ request }) => {
     }
   }
 
-  return { ok: true };
+  return { ok: true, intent: formData.get("intent") };
 };
 
 function StatCard({ label, value, subtitle, icon, bgColor, iconColor }) {
@@ -110,6 +111,16 @@ export default function Index() {
   const [selected, setSelected] = useState([]);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const shopify = useAppBridge();
+
+  useEffect(() => {
+    if (fetcher.data?.ok && fetcher.state === "idle") {
+      const intent = fetcher.data.intent;
+      if (intent === "quickDelete") shopify.toast.show("Group deleted");
+      else if (intent === "quickToggle") shopify.toast.show("Group status updated");
+      else if (intent === "bulkDelete") shopify.toast.show("Groups deleted");
+    }
+  }, [fetcher.data, fetcher.state]);
 
   const totalFields = groups.reduce((acc, g) => acc + g.fields.length, 0);
   const activeGroups = groups.filter((g) => g.isActive).length;
