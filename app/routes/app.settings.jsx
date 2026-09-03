@@ -37,6 +37,7 @@ export const loader = async ({ request }) => {
 };
 
 export const action = async ({ request }) => {
+  console.log("settings action called");
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
   const formData = await request.formData();
@@ -52,6 +53,7 @@ export const action = async ({ request }) => {
     buyNowTextColor: formData.get("buyNowTextColor") || "#ffffff",
   };
 
+  console.log("upserting settings for shop:", shop, "data:", JSON.stringify(data));
   await db.shopSettings.upsert({
     where: { shop },
     update: data,
