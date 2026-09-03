@@ -37,7 +37,7 @@ export const loader = async ({ request }) => {
   const shop = session.shop;
   const groups = await db.fieldGroup.findMany({
     where: { shop },
-    include: { fields: true },
+    include: { fields: { select: { id: true } } },
     orderBy: { createdAt: "desc" },
   });
   return { groups };
