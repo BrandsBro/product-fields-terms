@@ -66,3 +66,16 @@ enum FieldType {
   CHECKBOX
   AGREEMENT
 }
+
+model ShopSettings {
+  id               String  @id @default(uuid())
+  shop             String  @unique
+  enableFormlyCart Boolean @default(false)
+  atcText          String  @default("Add to cart")
+  atcColor         String  @default("#000000")
+  atcTextColor     String  @default("#ffffff")
+  buyNowEnabled    Boolean @default(true)
+  buyNowText       String  @default("Buy it now")
+  buyNowColor      String  @default("#5a31f4")
+  buyNowTextColor  String  @default("#ffffff")
+}

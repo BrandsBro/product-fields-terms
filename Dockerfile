@@ -8,3 +8,4 @@ RUN npm install && npm cache clean --force
 COPY . .
 RUN npx prisma generate && npm run build
 CMD ["npm", "run", "start"]
+
