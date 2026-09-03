@@ -18,7 +18,7 @@ import {
   Divider,
   Checkbox,
   Banner,
-  Tooltip,
+  Modal,
 } from "@shopify/polaris";
 import {
   ListBulletedIcon,
@@ -30,8 +30,6 @@ import {
   ProductIcon,
   OrderIcon,
   DeleteIcon,
-  ToggleOnIcon,
-  ToggleOffIcon,
 } from "@shopify/polaris-icons";
 
 export const loader = async ({ request }) => {
@@ -117,6 +115,8 @@ export default function Index() {
   const navigate = useNavigate();
   const fetcher = useFetcher();
   const [selected, setSelected] = useState([]);
+  const [deleteTarget, setDeleteTarget] = useState(null); // { id, name }
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
 
   const totalFields = groups.reduce((acc, g) => acc + g.fields.length, 0);
   const activeGroups = groups.filter((g) => g.isActive).length;
@@ -131,23 +131,20 @@ export default function Index() {
     setSelected(selected.length === groups.length ? [] : groups.map((g) => g.id));
 
   const handleBulkDelete = () => {
-    if (selected.length === 0) return;
-    if (!confirm(`Delete ${selected.length} group(s)? This cannot be undone.`)) return;
     const form = new FormData();
     form.append("intent", "bulkDelete");
     selected.forEach((id) => form.append("ids", id));
     fetcher.submit(form, { method: "POST" });
     setSelected([]);
+    setBulkDeleteOpen(false);
   };
 
-  const handleQuickDelete = (e, id, name) => {
-    e.stopPropagation();
-    if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+  const handleQuickDelete = (id) => {
     const form = new FormData();
     form.append("intent", "quickDelete");
     form.append("id", id);
     fetcher.submit(form, { method: "POST" });
-    setSelected((prev) => prev.filter((i) => i !== id));
+    setDeleteTarget(null);
   };
 
   const handleQuickToggle = (e, id) => {
@@ -208,7 +205,7 @@ export default function Index() {
                 <Button
                   tone="critical"
                   icon={DeleteIcon}
-                  onClick={handleBulkDelete}
+                  onClick={() => setBulkDeleteOpen(true)}
                   size="slim"
                 >
                   Delete selected
@@ -221,7 +218,6 @@ export default function Index() {
         {/* Field Groups */}
         <Layout.Section>
           <Card padding="0">
-            {/* Header */}
             <Box
               paddingInline="400"
               paddingBlock="300"
@@ -265,10 +261,7 @@ export default function Index() {
                   }}
                   image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
                 >
-                  <p>
-                    Field groups let you add custom inputs like engraving text, gift
-                    options, or agreement checkboxes to your product pages.
-                  </p>
+                  <p>Field groups let you add custom inputs like engraving text, gift options, or agreement checkboxes to your product pages.</p>
                 </EmptyState>
               </Box>
             ) : (
@@ -278,24 +271,18 @@ export default function Index() {
                     <Box
                       paddingInline="400"
                       paddingBlock="300"
-                      background={
-                        selected.includes(group.id) ? "bg-surface-selected" : undefined
-                      }
+                      background={selected.includes(group.id) ? "bg-surface-selected" : undefined}
                     >
-                      <InlineStack
-                        align="space-between"
-                        blockAlign="center"
-                        wrap={false}
-                      >
-                        {/* Left: checkbox + icon + info */}
+                      <InlineStack align="space-between" blockAlign="center" wrap={false}>
+                        {/* Left — clickable to open */}
                         <InlineStack
                           gap="300"
                           blockAlign="center"
                           wrap={false}
-                          style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
                           onClick={() => navigate(`/app/groups/${group.id}`)}
+                          style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
                         >
-                          <div onClick={(e) => { e.stopPropagation(); toggleSelect(group.id); }}>
+                          <div onClick={(e) => e.stopPropagation()}>
                             <Checkbox
                               label=""
                               labelHidden
@@ -303,15 +290,13 @@ export default function Index() {
                               onChange={() => toggleSelect(group.id)}
                             />
                           </div>
-                          <div
-                            style={{
-                              background: group.isActive ? "#e3f9e5" : "#f0f0f0",
-                              borderRadius: "8px",
-                              padding: "8px",
-                              display: "flex",
-                              flexShrink: 0,
-                            }}
-                          >
+                          <div style={{
+                            background: group.isActive ? "#e3f9e5" : "#f0f0f0",
+                            borderRadius: "8px",
+                            padding: "8px",
+                            display: "flex",
+                            flexShrink: 0,
+                          }}>
                             <Icon
                               source={ListBulletedIcon}
                               tone={group.isActive ? "success" : "subdued"}
@@ -319,14 +304,12 @@ export default function Index() {
                           </div>
                           <BlockStack gap="050">
                             <InlineStack gap="200" blockAlign="center">
-                              <Text variant="bodyMd" fontWeight="semibold">
-                                {group.name}
-                              </Text>
+                              <Text variant="bodyMd" fontWeight="semibold">{group.name}</Text>
                               <Badge tone={group.isActive ? "success" : "enabled"}>
                                 {group.isActive ? "Active" : "Inactive"}
                               </Badge>
                             </InlineStack>
-                            <InlineStack gap="200" blockAlign="center">
+                            <InlineStack gap="150" blockAlign="center">
                               <Text tone="subdued" variant="bodySm">
                                 {group.fields.length} field{group.fields.length !== 1 ? "s" : ""}
                               </Text>
@@ -338,26 +321,25 @@ export default function Index() {
                           </BlockStack>
                         </InlineStack>
 
-                        {/* Right: quick actions */}
-                        <InlineStack gap="150" blockAlign="center" wrap={false}>
-                          <Tooltip content={group.isActive ? "Deactivate" : "Activate"}>
-                            <Button
-                              variant="plain"
-                              icon={group.isActive ? ToggleOnIcon : ToggleOffIcon}
-                              tone={group.isActive ? "success" : undefined}
-                              onClick={(e) => handleQuickToggle(e, group.id)}
-                              accessibilityLabel={group.isActive ? "Deactivate group" : "Activate group"}
-                            />
-                          </Tooltip>
-                          <Tooltip content="Delete group">
-                            <Button
-                              variant="plain"
-                              icon={DeleteIcon}
-                              tone="critical"
-                              onClick={(e) => handleQuickDelete(e, group.id, group.name)}
-                              accessibilityLabel={`Delete ${group.name}`}
-                            />
-                          </Tooltip>
+                        {/* Right — action buttons */}
+                        <InlineStack gap="200" blockAlign="center" wrap={false}>
+                          <Button
+                            size="slim"
+                            tone={group.isActive ? "critical" : "success"}
+                            onClick={(e) => handleQuickToggle(e, group.id)}
+                          >
+                            {group.isActive ? "Deactivate" : "Activate"}
+                          </Button>
+                          <Button
+                            size="slim"
+                            tone="critical"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteTarget({ id: group.id, name: group.name });
+                            }}
+                          >
+                            Delete
+                          </Button>
                           <Button
                             variant="plain"
                             icon={ChevronRightIcon}
@@ -381,57 +363,18 @@ export default function Index() {
             <BlockStack gap="400">
               <BlockStack gap="050">
                 <Text variant="headingSm" fontWeight="semibold">How it works</Text>
-                <Text variant="bodySm" tone="subdued">
-                  Set up custom fields for your products in 3 easy steps
-                </Text>
+                <Text variant="bodySm" tone="subdued">Set up custom fields for your products in 3 easy steps</Text>
               </BlockStack>
               <Divider />
               <InlineGrid columns={3} gap="500">
                 {[
-                  {
-                    num: "1",
-                    icon: NoteIcon,
-                    title: "Create a field group",
-                    desc: "Give your group a name and choose which products it applies to.",
-                    color: "#e8f5e9",
-                  },
-                  {
-                    num: "2",
-                    icon: ProductIcon,
-                    title: "Add custom fields",
-                    desc: "Add text inputs, dropdowns, checkboxes, or agreement fields.",
-                    color: "#e3f2fd",
-                  },
-                  {
-                    num: "3",
-                    icon: OrderIcon,
-                    title: "See it in orders",
-                    desc: "Customer answers appear as line item properties in every order.",
-                    color: "#fce4ec",
-                  },
+                  { num: "1", icon: NoteIcon, title: "Create a field group", desc: "Give your group a name and choose which products it applies to.", color: "#e8f5e9" },
+                  { num: "2", icon: ProductIcon, title: "Add custom fields", desc: "Add text inputs, dropdowns, checkboxes, or agreement fields.", color: "#e3f2fd" },
+                  { num: "3", icon: OrderIcon, title: "See it in orders", desc: "Customer answers appear as line item properties in every order.", color: "#fce4ec" },
                 ].map((step) => (
-                  <div
-                    key={step.num}
-                    style={{
-                      background: step.color,
-                      borderRadius: "12px",
-                      padding: "16px",
-                    }}
-                  >
+                  <div key={step.num} style={{ background: step.color, borderRadius: "12px", padding: "16px" }}>
                     <BlockStack gap="300">
-                      <div
-                        style={{
-                          background: "white",
-                          borderRadius: "50%",
-                          width: "32px",
-                          height: "32px",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          fontWeight: "700",
-                          fontSize: "14px",
-                        }}
-                      >
+                      <div style={{ background: "white", borderRadius: "50%", width: "32px", height: "32px", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "700", fontSize: "14px" }}>
                         {step.num}
                       </div>
                       <BlockStack gap="100">
@@ -446,6 +389,44 @@ export default function Index() {
           </Card>
         </Layout.Section>
       </Layout>
+
+      {/* Single delete modal */}
+      <Modal
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete field group"
+        primaryAction={{
+          content: "Delete",
+          destructive: true,
+          onAction: () => handleQuickDelete(deleteTarget.id),
+        }}
+        secondaryActions={[{ content: "Cancel", onAction: () => setDeleteTarget(null) }]}
+      >
+        <Modal.Section>
+          <Text>
+            Are you sure you want to delete <Text as="span" fontWeight="bold">"{deleteTarget?.name}"</Text>? This will remove all fields inside it and cannot be undone.
+          </Text>
+        </Modal.Section>
+      </Modal>
+
+      {/* Bulk delete modal */}
+      <Modal
+        open={bulkDeleteOpen}
+        onClose={() => setBulkDeleteOpen(false)}
+        title={`Delete ${selected.length} group${selected.length !== 1 ? "s" : ""}`}
+        primaryAction={{
+          content: "Delete all selected",
+          destructive: true,
+          onAction: handleBulkDelete,
+        }}
+        secondaryActions={[{ content: "Cancel", onAction: () => setBulkDeleteOpen(false) }]}
+      >
+        <Modal.Section>
+          <Text>
+            This will permanently delete {selected.length} group{selected.length !== 1 ? "s" : ""} and all their fields. This cannot be undone.
+          </Text>
+        </Modal.Section>
+      </Modal>
     </Page>
   );
 }
