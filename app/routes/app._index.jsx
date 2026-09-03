@@ -1,5 +1,5 @@
-import { useLoaderData, useNavigate, useFetcher, Await, defer } from "react-router";
-import { useState, useEffect, Suspense } from "react";
+import { useLoaderData, useNavigate, useFetcher } from "react-router";
+import { useState, useEffect } from "react";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
@@ -38,13 +38,12 @@ import {
 export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
-  return defer({
-    groups: db.fieldGroup.findMany({
-      where: { shop },
-      include: { fields: { select: { id: true } } },
-      orderBy: { createdAt: "desc" },
-    }),
+  const groups = await db.fieldGroup.findMany({
+    where: { shop },
+    include: { fields: { select: { id: true } } },
+    orderBy: { createdAt: "desc" },
   });
+  return { groups };
 };
 
 export const action = async ({ request }) => {
@@ -66,7 +65,7 @@ export const action = async ({ request }) => {
     const group = await db.fieldGroup.findFirst({ where: { id, shop } });
     if (group) await db.fieldGroup.update({ where: { id }, data: { isActive: !group.isActive } });
   }
-  return { ok: true, intent: formData.get("intent") };
+  return { ok: true, intent };
 };
 
 function StatCard({ label, value, subtitle, icon, bgColor, iconColor }) {
@@ -88,21 +87,6 @@ function StatCard({ label, value, subtitle, icon, bgColor, iconColor }) {
   );
 }
 
-function StatsSkeleton() {
-  return (
-    <InlineGrid columns={3} gap="400">
-      {[1,2,3].map((i) => (
-        <Card key={i}>
-          <BlockStack gap="300">
-            <SkeletonDisplayText size="small" />
-            <SkeletonBodyText lines={1} />
-          </BlockStack>
-        </Card>
-      ))}
-    </InlineGrid>
-  );
-}
-
 function targetingLabel(group) {
   if (!group.productId) return "All products";
   if (group.productId === "none") return "Hidden from all";
@@ -117,105 +101,18 @@ function targetingBadgeTone(group) {
   return "info";
 }
 
-function GroupsList({ groups, selected, onToggleSelect, onToggleAll, onToggle, onDeleteTarget, navigate }) {
-  const totalFields = groups.reduce((acc, g) => acc + g.fields.length, 0);
-  const activeGroups = groups.filter((g) => g.isActive).length;
-  const inactiveGroups = groups.filter((g) => !g.isActive).length;
-
-  return (
-    <>
-      <Layout.Section>
-        <InlineGrid columns={3} gap="400">
-          <StatCard label="Total Groups" value={groups.length} subtitle={`${totalFields} field${totalFields !== 1 ? "s" : ""} configured`} icon={ListBulletedIcon} bgColor="#f0f0f0" iconColor="base" />
-          <StatCard label="Active Groups" value={activeGroups} subtitle="Showing on your storefront" icon={CheckCircleIcon} bgColor="#e3f9e5" iconColor="success" />
-          <StatCard label="Inactive Groups" value={inactiveGroups} subtitle="Hidden from storefront" icon={XCircleIcon} bgColor="#fff4f4" iconColor="critical" />
-        </InlineGrid>
-      </Layout.Section>
-
-      <Layout.Section>
-        <Card padding="0">
-          <Box paddingInline="400" paddingBlock="300" borderBlockEndWidth="025" borderColor="border">
-            <InlineStack align="space-between" blockAlign="center">
-              <InlineStack gap="300" blockAlign="center">
-                {groups.length > 0 && (
-                  <Checkbox label="" labelHidden checked={selected.length === groups.length && groups.length > 0} onChange={onToggleAll} />
-                )}
-                <Text variant="headingSm" fontWeight="semibold">
-                  Field Groups{groups.length > 0 && <Text as="span" tone="subdued"> ({groups.length})</Text>}
-                </Text>
-              </InlineStack>
-              <Button variant="plain" icon={PlusCircleIcon} onClick={() => navigate("/app/groups/new")}>New group</Button>
-            </InlineStack>
-          </Box>
-
-          {groups.length === 0 ? (
-            <Box padding="800">
-              <EmptyState
-                heading="No field groups yet"
-                action={{ content: "Create your first group", onAction: () => navigate("/app/groups/new") }}
-                image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
-              >
-                <p>Field groups let you add custom inputs like engraving text, gift options, or agreement checkboxes to your product pages.</p>
-              </EmptyState>
-            </Box>
-          ) : (
-            <BlockStack>
-              {groups.map((group, index) => (
-                <div key={group.id}>
-                  <Box paddingInline="400" paddingBlock="300" background={selected.includes(group.id) ? "bg-surface-selected" : undefined}>
-                    <InlineStack align="space-between" blockAlign="center" wrap={false}>
-                      <div
-                        style={{ display: "flex", alignItems: "center", gap: "12px", flex: 1, minWidth: 0, cursor: "pointer" }}
-                        onClick={() => navigate(`/app/groups/${group.id}`)}
-                      >
-                        <div onClick={(e) => e.stopPropagation()}>
-                          <Checkbox label="" labelHidden checked={selected.includes(group.id)} onChange={() => onToggleSelect(group.id)} />
-                        </div>
-                        <div style={{ background: group.isActive ? "#e3f9e5" : "#f0f0f0", borderRadius: "8px", padding: "8px", display: "flex", flexShrink: 0 }}>
-                          <Icon source={ListBulletedIcon} tone={group.isActive ? "success" : "subdued"} />
-                        </div>
-                        <BlockStack gap="050">
-                          <InlineStack gap="200" blockAlign="center">
-                            <Text variant="bodyMd" fontWeight="semibold">{group.name}</Text>
-                            <Badge tone={group.isActive ? "success" : "enabled"}>{group.isActive ? "Active" : "Inactive"}</Badge>
-                          </InlineStack>
-                          <InlineStack gap="150" blockAlign="center">
-                            <Text tone="subdued" variant="bodySm">{group.fields.length} field{group.fields.length !== 1 ? "s" : ""}</Text>
-                            <Text tone="subdued" variant="bodySm">·</Text>
-                            <Badge tone={targetingBadgeTone(group)} size="small">{targetingLabel(group)}</Badge>
-                          </InlineStack>
-                        </BlockStack>
-                      </div>
-                      <InlineStack gap="200" blockAlign="center" wrap={false}>
-                        <Button size="slim" onClick={(e) => { e.stopPropagation(); onToggle(group.id); }}>
-                          {group.isActive ? "Deactivate" : "Activate"}
-                        </Button>
-                        <Button size="slim" tone="critical" onClick={(e) => { e.stopPropagation(); onDeleteTarget({ id: group.id, name: group.name }); }}>
-                          Delete
-                        </Button>
-                        <Button variant="plain" icon={ChevronRightIcon} onClick={() => navigate(`/app/groups/${group.id}`)} accessibilityLabel={`Manage ${group.name}`} />
-                      </InlineStack>
-                    </InlineStack>
-                  </Box>
-                  {index < groups.length - 1 && <Divider />}
-                </div>
-              ))}
-            </BlockStack>
-          )}
-        </Card>
-      </Layout.Section>
-    </>
-  );
-}
-
 export default function Index() {
-  const { groups: groupsPromise } = useLoaderData();
+  const { groups } = useLoaderData();
   const navigate = useNavigate();
   const fetcher = useFetcher();
   const shopify = useAppBridge();
   const [selected, setSelected] = useState([]);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+
+  const totalFields = groups.reduce((acc, g) => acc + g.fields.length, 0);
+  const activeGroups = groups.filter((g) => g.isActive).length;
+  const inactiveGroups = groups.filter((g) => !g.isActive).length;
 
   useEffect(() => {
     if (fetcher.data?.ok && fetcher.state === "idle") {
@@ -226,7 +123,11 @@ export default function Index() {
     }
   }, [fetcher.data, fetcher.state]);
 
-  const toggleSelect = (id) => setSelected((prev) => prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]);
+  const toggleSelect = (id) =>
+    setSelected((prev) => prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]);
+
+  const toggleAll = () =>
+    setSelected(selected.length === groups.length ? [] : groups.map((g) => g.id));
 
   const handleBulkDelete = () => {
     const form = new FormData();
@@ -270,21 +171,86 @@ export default function Index() {
           </Layout.Section>
         )}
 
-        <Suspense fallback={<Layout.Section><StatsSkeleton /></Layout.Section>}>
-          <Await resolve={groupsPromise}>
-            {(groups) => (
-              <GroupsList
-                groups={groups}
-                selected={selected}
-                onToggleSelect={toggleSelect}
-                onToggleAll={() => setSelected(selected.length === groups.length ? [] : groups.map((g) => g.id))}
-                onToggle={handleQuickToggle}
-                onDeleteTarget={setDeleteTarget}
-                navigate={navigate}
-              />
+        <Layout.Section>
+          <InlineGrid columns={3} gap="400">
+            <StatCard label="Total Groups" value={groups.length} subtitle={`${totalFields} field${totalFields !== 1 ? "s" : ""} configured`} icon={ListBulletedIcon} bgColor="#f0f0f0" iconColor="base" />
+            <StatCard label="Active Groups" value={activeGroups} subtitle="Showing on your storefront" icon={CheckCircleIcon} bgColor="#e3f9e5" iconColor="success" />
+            <StatCard label="Inactive Groups" value={inactiveGroups} subtitle="Hidden from storefront" icon={XCircleIcon} bgColor="#fff4f4" iconColor="critical" />
+          </InlineGrid>
+        </Layout.Section>
+
+        <Layout.Section>
+          <Card padding="0">
+            <Box paddingInline="400" paddingBlock="300" borderBlockEndWidth="025" borderColor="border">
+              <InlineStack align="space-between" blockAlign="center">
+                <InlineStack gap="300" blockAlign="center">
+                  {groups.length > 0 && (
+                    <Checkbox label="" labelHidden checked={selected.length === groups.length && groups.length > 0} onChange={toggleAll} />
+                  )}
+                  <Text variant="headingSm" fontWeight="semibold">
+                    Field Groups{groups.length > 0 && <Text as="span" tone="subdued"> ({groups.length})</Text>}
+                  </Text>
+                </InlineStack>
+                <Button variant="plain" icon={PlusCircleIcon} onClick={() => navigate("/app/groups/new")}>New group</Button>
+              </InlineStack>
+            </Box>
+
+            {groups.length === 0 ? (
+              <Box padding="800">
+                <EmptyState
+                  heading="No field groups yet"
+                  action={{ content: "Create your first group", onAction: () => navigate("/app/groups/new") }}
+                  image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"
+                >
+                  <p>Field groups let you add custom inputs like engraving text, gift options, or agreement checkboxes to your product pages.</p>
+                </EmptyState>
+              </Box>
+            ) : (
+              <BlockStack>
+                {groups.map((group, index) => (
+                  <div key={group.id}>
+                    <Box paddingInline="400" paddingBlock="300" background={selected.includes(group.id) ? "bg-surface-selected" : undefined}>
+                      <InlineStack align="space-between" blockAlign="center" wrap={false}>
+                        <div
+                          style={{ display: "flex", alignItems: "center", gap: "12px", flex: 1, minWidth: 0, cursor: "pointer" }}
+                          onClick={() => navigate(`/app/groups/${group.id}`)}
+                        >
+                          <div onClick={(e) => e.stopPropagation()}>
+                            <Checkbox label="" labelHidden checked={selected.includes(group.id)} onChange={() => toggleSelect(group.id)} />
+                          </div>
+                          <div style={{ background: group.isActive ? "#e3f9e5" : "#f0f0f0", borderRadius: "8px", padding: "8px", display: "flex", flexShrink: 0 }}>
+                            <Icon source={ListBulletedIcon} tone={group.isActive ? "success" : "subdued"} />
+                          </div>
+                          <BlockStack gap="050">
+                            <InlineStack gap="200" blockAlign="center">
+                              <Text variant="bodyMd" fontWeight="semibold">{group.name}</Text>
+                              <Badge tone={group.isActive ? "success" : "enabled"}>{group.isActive ? "Active" : "Inactive"}</Badge>
+                            </InlineStack>
+                            <InlineStack gap="150" blockAlign="center">
+                              <Text tone="subdued" variant="bodySm">{group.fields.length} field{group.fields.length !== 1 ? "s" : ""}</Text>
+                              <Text tone="subdued" variant="bodySm">·</Text>
+                              <Badge tone={targetingBadgeTone(group)} size="small">{targetingLabel(group)}</Badge>
+                            </InlineStack>
+                          </BlockStack>
+                        </div>
+                        <InlineStack gap="200" blockAlign="center" wrap={false}>
+                          <Button size="slim" onClick={(e) => { e.stopPropagation(); handleQuickToggle(group.id); }}>
+                            {group.isActive ? "Deactivate" : "Activate"}
+                          </Button>
+                          <Button size="slim" tone="critical" onClick={(e) => { e.stopPropagation(); setDeleteTarget({ id: group.id, name: group.name }); }}>
+                            Delete
+                          </Button>
+                          <Button variant="plain" icon={ChevronRightIcon} onClick={() => navigate(`/app/groups/${group.id}`)} accessibilityLabel={`Manage ${group.name}`} />
+                        </InlineStack>
+                      </InlineStack>
+                    </Box>
+                    {index < groups.length - 1 && <Divider />}
+                  </div>
+                ))}
+              </BlockStack>
             )}
-          </Await>
-        </Suspense>
+          </Card>
+        </Layout.Section>
 
         <Layout.Section>
           <Card>
