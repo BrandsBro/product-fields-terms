@@ -206,10 +206,10 @@ function FieldPreview({ field, options }) {
         {field.required && <span style={{ color: "#d72c0d", marginLeft: "3px" }}>*</span>}
       </div>
       {field.type === "TEXT" && (
-        <input style={baseInput} placeholder={field.placeholder || "Enter text..."} disabled />
+        <input style={baseInput} placeholder={field.placeholder || "Enter text..."} />
       )}
       {field.type === "DROPDOWN" && (
-        <select style={{ ...baseInput, appearance: "auto" }} disabled>
+        <select style={{ ...baseInput, appearance: "auto" }}>
           <option>Select an option</option>
           {(options || []).map((o, i) => <option key={o.id || i}>{o.label}</option>)}
         </select>
@@ -717,7 +717,7 @@ export default function GroupDetail() {
                                 tone={field.required ? "critical" : undefined}
                                 onClick={() => toggleRequired(field.id)}
                               >
-                                {field.required ? "Required ✓" : "Make required"}
+                                {field.required ? "Make optional" : "Make required"}
                               </Button>
                             </Tooltip>
                             {field.type === "DROPDOWN" && (
