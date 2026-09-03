@@ -174,7 +174,7 @@ export const action = async ({ request, params }) => {
     await Promise.all(ids.map((id, index) => db.fieldOption.update({ where: { id }, data: { order: index } })));
   }
 
-  return { ok: true, intent: formData.get("intent") };
+  return { ok: true, intent };
 };
 
 const FIELD_TYPES = [
@@ -216,7 +216,7 @@ function FieldPreview({ field, options }) {
       )}
       {(field.type === "CHECKBOX" || field.type === "AGREEMENT") && (
         <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
-          <input type="checkbox" disabled style={{ width: "16px", height: "16px" }} />
+          <input type="checkbox" style={{ width: "16px", height: "16px" }} />
           <span>{field.label}</span>
         </label>
       )}
@@ -256,7 +256,6 @@ function InlineOptionsPanel({ field, options, onAdd, onDelete, onReorder }) {
     <Box background="bg-surface-secondary" paddingInline="400" paddingBlock="300" borderBlockStartWidth="025" borderColor="border">
       <BlockStack gap="300">
         <Text variant="bodySm" fontWeight="semibold" tone="subdued">DROPDOWN OPTIONS</Text>
-
         {localOptions.length > 0 && (
           <BlockStack gap="0">
             {localOptions.map((option, index) => (
@@ -292,7 +291,6 @@ function InlineOptionsPanel({ field, options, onAdd, onDelete, onReorder }) {
             ))}
           </BlockStack>
         )}
-
         <InlineStack gap="200" blockAlign="end">
           <div style={{ flex: 1 }}>
             <TextField
@@ -309,7 +307,6 @@ function InlineOptionsPanel({ field, options, onAdd, onDelete, onReorder }) {
             Add
           </Button>
         </InlineStack>
-
         {localOptions.length === 0 && (
           <Text variant="bodySm" tone="subdued">No options yet. Add some above.</Text>
         )}
@@ -326,6 +323,7 @@ export default function GroupDetail() {
 
   const [showModal, setShowModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteFieldTarget, setDeleteFieldTarget] = useState(null);
   const [dragFieldIndex, setDragFieldIndex] = useState(null);
   const [fieldList, setFieldList] = useState(group.fields);
   const [label, setLabel] = useState("");
@@ -334,8 +332,6 @@ export default function GroupDetail() {
   const [editingFieldId, setEditingFieldId] = useState(null);
   const [editingLabel, setEditingLabel] = useState("");
   const [expandedOptions, setExpandedOptions] = useState({});
-  const [deleteFieldTarget, setDeleteFieldTarget] = useState(null);
-  // Lifted options state: { [fieldId]: option[] }
   const [fieldOptions, setFieldOptions] = useState(() => {
     const map = {};
     group.fields.forEach((f) => { map[f.id] = f.options || []; });
@@ -347,12 +343,10 @@ export default function GroupDetail() {
   useEffect(() => {
     if (dragFieldIndex === null) {
       setFieldList(group.fields);
-      // Merge loader options into fieldOptions (keep optimistic adds)
       setFieldOptions((prev) => {
         const next = { ...prev };
         group.fields.forEach((f) => {
-          // Only update if loader has more/different options (avoid wiping optimistic)
-          if (!prev[f.id] || f.options.length >= prev[f.id].filter(o => !o.id.startsWith("temp-")).length) {
+          if (!prev[f.id] || f.options.length >= (prev[f.id] || []).filter(o => !o.id.startsWith("temp-")).length) {
             next[f.id] = f.options || [];
           }
         });
@@ -434,19 +428,14 @@ export default function GroupDetail() {
     form.append("placeholder", placeholder);
     fetcher.submit(form, { method: "POST" });
   };
-  const deleteField = (fieldId) => { setDeleteFieldTarget(fieldId); };
+
+  const deleteField = (fieldId) => setDeleteFieldTarget(fieldId);
   const confirmDeleteField = () => {
     const form = new FormData();
     form.append("intent", "deleteField");
     form.append("fieldId", deleteFieldTarget);
     fetcher.submit(form, { method: "POST" });
     setDeleteFieldTarget(null);
-  };
-
-
-
-
-
   };
 
   const toggleRequired = (fieldId) => {
@@ -548,7 +537,6 @@ export default function GroupDetail() {
           </Layout.Section>
         )}
 
-        {/* Stats */}
         <Layout.Section>
           <InlineGrid columns={3} gap="400">
             {[
@@ -571,7 +559,6 @@ export default function GroupDetail() {
           </InlineGrid>
         </Layout.Section>
 
-        {/* Product Targeting */}
         <Layout.Section>
           <Card>
             <BlockStack gap="400">
@@ -643,10 +630,8 @@ export default function GroupDetail() {
           </Card>
         </Layout.Section>
 
-        {/* Fields + Preview */}
         <Layout.Section>
           <InlineGrid columns={{ xs: 1, md: "2fr 1fr" }} gap="400">
-
             <Card padding="0">
               <Box paddingInline="400" paddingBlock="300" borderBlockEndWidth="025" borderColor="border">
                 <InlineStack align="space-between" blockAlign="center">
@@ -767,7 +752,6 @@ export default function GroupDetail() {
                           onAdd={handleAddOption}
                           onDelete={handleDeleteOption}
                           onReorder={handleReorderOptions}
-                          fetcher={fetcher}
                         />
                       )}
 
@@ -778,7 +762,6 @@ export default function GroupDetail() {
               )}
             </Card>
 
-            {/* Live Preview */}
             <Card>
               <BlockStack gap="400">
                 <BlockStack gap="050">
@@ -796,11 +779,7 @@ export default function GroupDetail() {
                       Product page
                     </div>
                     {fieldList.map((field) => (
-                      <FieldPreview
-                        key={field.id}
-                        field={field}
-                        options={fieldOptions[field.id] || []}
-                      />
+                      <FieldPreview key={field.id} field={field} options={fieldOptions[field.id] || []} />
                     ))}
                     <div style={{ marginTop: "16px", background: "#008060", color: "white", padding: "10px", borderRadius: "6px", textAlign: "center", fontSize: "14px", fontWeight: 600 }}>
                       Add to cart
@@ -809,7 +788,6 @@ export default function GroupDetail() {
                 )}
               </BlockStack>
             </Card>
-
           </InlineGrid>
         </Layout.Section>
       </Layout>
@@ -872,7 +850,6 @@ export default function GroupDetail() {
         </Modal.Section>
       </Modal>
 
-      {/* Delete Field Modal */}
       <Modal
         open={!!deleteFieldTarget}
         onClose={() => setDeleteFieldTarget(null)}
