@@ -1,4 +1,3 @@
-import { AppProvider } from "@shopify/shopify-app-react-router/react";
 import { useState } from "react";
 import { Form, useActionData, useLoaderData } from "react-router";
 import { login } from "../../shopify.server";
@@ -25,23 +24,28 @@ export default function Auth() {
   const { errors } = actionData || loaderData;
 
   return (
-    <AppProvider embedded={false}>
-      <s-page>
+    <main style={{ maxWidth: 420, margin: "80px auto", padding: 24, fontFamily: "sans-serif" }}>
+      <h1>Log in to Formly</h1>
         <Form method="post">
-          <s-section heading="Log in">
-            <s-text-field
+          <label htmlFor="shop-domain">Shop domain</label>
+            <input
+              id="shop-domain"
+              type="text"
               name="shop"
-              label="Shop domain"
-              details="example.myshopify.com"
+              placeholder="example.myshopify.com"
               value={shop}
               onChange={(e) => setShop(e.currentTarget.value)}
-              autocomplete="on"
-              error={errors.shop}
-            ></s-text-field>
-            <s-button type="submit">Log in</s-button>
-          </s-section>
+              autoComplete="url"
+              required
+              aria-invalid={Boolean(errors.shop)}
+              aria-describedby="shop-domain-help"
+              style={{ display: "block", width: "100%", padding: 12, margin: "8px 0 16px", boxSizing: "border-box" }}
+            />
+            <p id="shop-domain-help" role={errors.shop ? "alert" : undefined}>
+              {errors.shop || "Enter your store’s myshopify.com domain."}
+            </p>
+            <button type="submit" style={{ padding: "10px 20px" }}>Log in</button>
         </Form>
-      </s-page>
-    </AppProvider>
+    </main>
   );
 }

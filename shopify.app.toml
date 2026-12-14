@@ -4,11 +4,15 @@ name = "Formly"
 application_url = "https://product-fields-terms.onrender.com"
 embedded = true
 
+[network_access]
+allowed_navigation_hosts = []
+allowed_sources = ["https://product-fields-terms.onrender.com"]
+
 [access_scopes]
 scopes = "read_products,write_products,read_orders"
 
 [webhooks]
-api_version = "2025-10"
+api_version = "2026-10"
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/app/uninstalled"
@@ -18,10 +22,21 @@ api_version = "2025-10"
   uri = "/webhooks/app/scopes_update"
   topics = [ "app/scopes_update" ]
 
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/compliance"
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+
 [auth]
-redirect_urls = [ "https://product-fields-terms.onrender.com/api/auth" ]
+redirect_urls = [ "https://product-fields-terms.onrender.com/auth/callback", "https://product-fields-terms.onrender.com/api/auth" ]
 
 [build]
 automatically_update_urls_on_dev = true
 
 [events]
+api_version = "2026-10"
+
+[[events.subscription]]
+handle = "app-orders"
+topic = "Order"
+actions = ["create"]
+uri = "https://product-fields-terms.onrender.com/events/orders"
